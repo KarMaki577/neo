@@ -100,7 +100,6 @@ function iris(cls = "") {
 }
 
 // Colore stabile per le iniziali di ogni brand
-function hueOf(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 function initials(name) { const w = name.trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : name.slice(0, 2)).toUpperCase(); }
 
 // ------------------------------------------------------------------ stato e intestazione
@@ -119,9 +118,8 @@ async function refresh() {
 function renderRail() {
   const busy = S.st.cervello.occupato || [];
   const items = S.st.brands.map(b => {
-    const h = hueOf(b.slug);
     return `<button class="rail-item ${b.slug === S.brand ? "active" : ""} ${busy.includes(b.slug) ? "busy" : ""}" data-slug="${esc(b.slug)}"
-      title="${esc(b.nome)}" style="color:hsl(${h} 85% 80%);background:hsl(${h} 35% 20%)">${esc(initials(b.nome))}</button>`;
+      title="${esc(b.nome)}">${esc(initials(b.nome))}</button>`;
   }).join("");
   $("#railList").innerHTML = items;
   $("#railMark").classList.toggle("active", S.brand === "hub");
@@ -507,7 +505,7 @@ function spark(serie, key) {
   const pts = vals.map((v, i) => [i * (w / (vals.length - 1)), h - 4 - (v / max) * (h - 10)]);
   const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Andamento ${esc(key)} ultimi 28 giorni">
-    <defs><linearGradient id="sparkFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#b59cff" stop-opacity=".35"/><stop offset="1" stop-color="#b59cff" stop-opacity="0"/></linearGradient></defs>
+    <defs><linearGradient id="sparkFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
     <path class="area" d="${line} L ${w} ${h} L 0 ${h} Z"/><path class="line" d="${line}"/></svg>
     <div class="muted" style="font-size:12.5px;margin-top:4px">Andamento ${esc(key.replace("_", " "))} negli ultimi 28 giorni</div>`;
 }
@@ -596,6 +594,18 @@ async function brief() {
   catch (e) { toast(e.message, "warn"); }
 }
 
+// Temi 60/30/10: nero, colore secondario, accento luminoso
+const THEMES = [
+  { id: "brace", nome: "Brace", desc: "Nero, grafite, arancio neon", c: ["#0a0a0c", "#2a2d35", "#ff6a1a"] },
+  { id: "volt", nome: "Volt", desc: "Nero, verde oliva scuro, giallo elettrico", c: ["#080a08", "#2b3327", "#ffd60a"] },
+  { id: "impulso", nome: "Impulso", desc: "Nero, blu acciaio, rosso neon", c: ["#08090d", "#263347", "#ff2d55"] },
+  { id: "neo", nome: "Neo", desc: "Nero, blu petrolio, ciano luminoso", c: ["#05070a", "#1f3340", "#00e5ff"] },
+];
+function setTheme(id) {
+  document.documentElement.dataset.theme = id;
+  try { localStorage.setItem("tema", id); } catch { /* */ }
+}
+
 function systemSheet() {
   const st = S.st, v = st.voce, c = st.cervello;
   const row = (k, val, ok) => `<div class="sys-row"><span>${k}</span><span class="${ok === undefined ? "" : ok ? "ok" : "ko"}">${esc(val)}</span></div>`;
@@ -604,6 +614,11 @@ function systemSheet() {
     row("Riconoscimento della voce", v.stt ? "installato" : "da installare", v.stt),
     row("Voce di risposta", v.tts ? "voce neurale" : "voce di Windows", v.tts),
     row("Parola di attivazione", v.attivazione_disponibile ? (v.attivazione_accesa ? `accesa, dì «${v.parole[0]}»` : "spenta") : "da installare", v.attivazione_disponibile && v.attivazione_accesa),
+    `<div style="margin:16px 0 4px;font-weight:600">Colori</div><div class="themes">${THEMES.map(t => `
+      <button class="theme ${(document.documentElement.dataset.theme || "brace") === t.id ? "active" : ""}" data-theme-id="${t.id}">
+        <span class="name">${t.nome}<small>${t.desc}</small></span>
+        <span class="bars"><span style="background:${t.c[0]};border:1px solid #2a2a2a"></span><span style="background:${t.c[1]}"></span><span style="background:${t.c[2]};box-shadow:0 0 12px ${t.c[2]}"></span></span>
+      </button>`).join("")}</div>`,
     row("Cartella di lavoro", st.workspace),
     row("Versione", st.versione),
     `<label class="sys-row" style="cursor:pointer"><span>Leggi ad alta voce anche le risposte scritte</span><input type="checkbox" id="speakAll" ${S.speakAll ? "checked" : ""}></label>`,
@@ -613,6 +628,7 @@ function systemSheet() {
        <button class="btn quiet" id="sysSkills">Aggiorna le skill dal modello</button>
      </div><p class="muted" id="sysMsg" style="font-size:14px"></p>`,
   ].join(""));
+  $$(".theme").forEach(b => b.onclick = () => { setTheme(b.dataset.themeId); $$(".theme").forEach(x => x.classList.toggle("active", x === b)); });
   $("#speakAll").onchange = e => { S.speakAll = e.target.checked; localStorage.setItem("speakAll", S.speakAll ? "1" : ""); };
   $("#sysWake").onclick = async () => {
     try { await api("/api/voce", { json: { azione: v.attivazione_accesa ? "spegni" : "accendi" } }); } catch (e) { toast(e.message, "warn"); }
