@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assistente</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%23f5b800%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mark">
+      <div class="orb" id="orb" title="Stato"></div>
+      <div>
+        <div class="app-name" id="appName">Assistente</div>
+        <div class="app-sub" id="appSub">centrale operativa</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="seg" id="modeSeg" title="Guidato: lavora sui file e cerca sul web, ma non esegue comandi. Autonomo: può anche eseguire comandi (es. Carousel Builder).">
+        <button data-mode="guidato">Guidato</button>
+        <button data-mode="autonomo">Autonomo</button>
+      </div>
+      <button class="btn" id="btnBrief" title="Piano di oggi per tutti i brand">☀ Brief del giorno</button>
+      <button class="btn ghost" id="btnNewChat" title="Ricomincia la conversazione (i file restano)">↺ Nuova conversazione</button>
+      <button class="btn ghost" id="btnWake" title="Attiva/disattiva l'ascolto della parola di attivazione">🎙 Ascolto: —</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Sinistra: brand e fasi -->
+    <aside class="sidebar">
+      <div class="side-head">
+        <span>Brand</span>
+        <button class="icon-btn" id="btnNewBrand" title="Nuovo brand">＋</button>
+      </div>
+      <ul class="brand-list" id="brandList"></ul>
+      <div class="phases" id="phasesBox">
+        <div class="side-head"><span>Percorso</span><span class="muted" id="progressLabel"></span></div>
+        <div class="progress"><div id="progressBar"></div></div>
+        <ol class="phase-list" id="phaseList"></ol>
+      </div>
+    </aside>
+
+    <!-- Centro: chat -->
+    <section class="chat">
+      <div class="chat-head">
+        <div>
+          <div class="chat-title" id="chatTitle">Hub</div>
+          <div class="chat-sub" id="chatSub">Visione d'insieme, idee e priorità</div>
+        </div>
+        <div class="chat-head-actions">
+          <button class="btn ghost small" id="btnOpenFolder" title="Apri la cartella in Esplora file">📁 Cartella</button>
+        </div>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="voice-banner hidden" id="voiceBanner"></div>
+      <form class="composer" id="composer">
+        <button type="button" class="mic" id="btnMic" title="Clicca per parlare (o tieni premuto Ctrl+Spazio)">
+          <span class="mic-dot"></span>
+        </button>
+        <textarea id="input" rows="1" placeholder="Scrivi o parla… (Invio per inviare, Maiusc+Invio a capo)"></textarea>
+        <button type="button" class="btn danger hidden" id="btnStop">■ Stop</button>
+        <button type="submit" class="btn primary" id="btnSend">Invia</button>
+      </form>
+    </section>
+
+    <!-- Destra: task e file -->
+    <aside class="panel">
+      <div class="tabs">
+        <button class="tab active" data-tab="task">Task</button>
+        <button class="tab" data-tab="file">File</button>
+        <button class="tab" data-tab="info">Sistema</button>
+      </div>
+      <div class="tab-body" id="tab-task">
+        <form class="task-add" id="taskForm">
+          <input id="taskInput" placeholder="Nuovo task per questo brand…">
+          <button class="icon-btn" title="Aggiungi">＋</button>
+        </form>
+        <ul class="task-list" id="taskList"></ul>
+      </div>
+      <div class="tab-body hidden" id="tab-file">
+        <div class="muted small" id="fileHint">I documenti del brand attivo.</div>
+        <div id="fileTree"></div>
+      </div>
+      <div class="tab-body hidden" id="tab-info">
+        <div id="sysInfo" class="sys"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Finestra anteprima / input -->
+  <div class="modal hidden" id="modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div id="modalTitle"></div>
+        <button class="icon-btn" id="modalClose">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <audio id="player"></audio>
+  <script src="/static/app.js"></script>
+</body>
+</html>

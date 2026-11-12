@@ -1,0 +1,75 @@
+# ============================================================
+#  CONFIGURAZIONE DELL'ASSISTENTE
+#  Modifica questo file con il Blocco note. Riavvia l'assistente dopo ogni modifica.
+# ============================================================
+
+assistente:
+  # Il nome con cui lo chiami. Cambialo qui: si aggiorna ovunque (interfaccia, voce, istruzioni).
+  nome: "Neo"
+  # Come ti chiama lui.
+  utente: "Carmine"
+
+server:
+  host: "127.0.0.1"   # solo il tuo PC può collegarsi
+  porta: 8765
+  apri_browser_all_avvio: true
+
+cervello:
+  # Percorso dell'eseguibile di Claude Code. Lascia "auto" per trovarlo da solo.
+  # Impostato all'eseguibile nativo installato via npm (evita il passaggio da claude.cmd / cmd.exe).
+  # Se dopo un aggiornamento di Claude Code non lo trova più, rimetti "auto".
+  claude_path: "%USERPROFILE%/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+  # Modello: "" = quello predefinito del tuo account. Esempi: "sonnet", "opus".
+  modello: ""
+  # Modalità di partenza: "guidato" (modifica file e cerca sul web, ma NON esegue comandi
+  # senza il tuo ok) oppure "autonomo" (può anche eseguire comandi, es. Carousel Builder).
+  modalita_iniziale: "guidato"
+  # Strumenti consentiti in modalità guidata.
+  strumenti_guidato: ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch", "Skill", "Task", "TodoWrite"]
+  # In modalità autonoma si aggiungono anche questi.
+  strumenti_autonomo_extra: ["Bash", "PowerShell"]
+  # Sempre vietati, in qualsiasi modalità.
+  strumenti_vietati: ["Bash(rm -rf *)", "Bash(git push --force*)", "PowerShell(Remove-Item -Recurse*)", "PowerShell(Format-*)"]
+  # Cartelle extra a cui il cervello può accedere (oltre al workspace).
+  # %USERPROFILE% viene sostituito con la tua cartella utente.
+  cartelle_extra:
+    - "%USERPROFILE%/Documents/AI-Agents/CreativeStrategist"
+    - "%USERPROFILE%/.claude/skills/carousel-builder"
+  # Argomenti aggiuntivi per Claude Code (avanzato, di solito vuoto).
+  argomenti_extra: []
+  # Tempo massimo per una singola richiesta (minuti).
+  timeout_minuti: 45
+
+voce:
+  # Riconoscimento vocale offline (faster-whisper). Modelli: "base" (veloce) o "small" (più preciso).
+  modello_whisper: "small"
+  lingua: "it"
+  # Voce di risposta (Edge TTS, gratuita, serve internet). Alternative:
+  # "it-IT-GiuseppeMultilingualNeural", "it-IT-IsabellaNeural", "it-IT-ElsaNeural"
+  voce_tts: "it-IT-DiegoNeural"
+  velocita_tts: "+8%"
+  leggi_risposte_ad_alta_voce: true
+  # Parola di attivazione: si attiva dicendo il nome. Le varianti aiutano il riconoscimento.
+  parola_attivazione_attiva: true
+  varianti_nome: []          # es. ["ehi neo"]; vuoto = usa solo il nome
+  modello_vosk: "models/vosk-model-small-it-0.22"
+  # Fine del comando vocale dopo questo silenzio (secondi).
+  silenzio_fine_comando: 1.4
+  durata_massima_comando: 25
+
+workspace:
+  # Dove vivono i brand, i prodotti, i contenuti. Viene creato al primo avvio.
+  cartella: "workspace"
+  # All'apertura del giorno prepara da solo il brief mattutino (usa un po' di utilizzo del piano).
+  brief_automatico_mattino: false
+
+fasi:
+  - { id: "nicchia",   nome: "Nicchia & posizionamento", cartella: "01-nicchia" }
+  - { id: "ricerca",   nome: "Ricerca di mercato",       cartella: "02-ricerca" }
+  - { id: "prodotto",  nome: "Creazione prodotto",       cartella: "03-prodotto" }
+  - { id: "offerta",   nome: "Offerta & prezzi",         cartella: "04-offerta" }
+  - { id: "funnel",    nome: "Funnel & vendita",         cartella: "05-funnel" }
+  - { id: "account",   nome: "Account social",           cartella: "06-account" }
+  - { id: "contenuti", nome: "Contenuti giornalieri",    cartella: "07-contenuti" }
+  - { id: "lancio",    nome: "Lancio",                   cartella: "08-lancio" }
+  - { id: "crescita",  nome: "Analisi & miglioramento",  cartella: "09-crescita" }

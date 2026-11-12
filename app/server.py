@@ -1,0 +1,394 @@
+"""Server locale: dashboard, API e flusso eventi (SSE). Un solo processo per tutto."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import threading
+from datetime import date
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from . import __version__
+from .brain import Brain
+from .config import Config, load_config
+from .events import bus, sse_format
+from .store import HUB, Store
+from .voice import stt, tts
+from .voice import wakeword as ww
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+class AppState:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.store = Store(cfg)
+        self.store.ensure_workspace()
+        self.brain = Brain(cfg, self.store, bus.publish)
+        self.listener: ww.WakeWordListener | None = None
+        self.voice_state = {"stato": "spento", "messaggio": ""}
+        prefs = self._read_prefs()
+        self.active_brand = prefs.get("brand_attivo") or HUB
+        try:
+            self.store.brand_dir(self.active_brand)
+        except ValueError:
+            self.active_brand = HUB
+
+    # preferenze dell'interfaccia (brand attivo, ultimo brief)
+    def _prefs_path(self) -> Path:
+        return self.cfg.data_dir / "preferenze.json"
+
+    def _read_prefs(self) -> dict:
+        try:
+            return json.loads(self._prefs_path().read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+
+    def save_prefs(self, **changes) -> None:
+        prefs = self._read_prefs()
+        prefs.update(changes)
+        self._prefs_path().parent.mkdir(parents=True, exist_ok=True)
+        self._prefs_path().write_text(json.dumps(prefs, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # ------------------------------------------------------------- voce
+    def on_voice_status(self, stato: str, messaggio: str = "") -> None:
+        self.voice_state = {"stato": stato, "messaggio": messaggio}
+        bus.publish("voice_status", stato=stato, messaggio=messaggio)
+
+    def on_voice_command(self, audio) -> str:
+        v = self.cfg.voce
+        text = stt.transcribe(audio, v.get("modello_whisper", "small"), v.get("lingua", "it"))
+        found, after = ww.contains_wake(text, self.cfg.parole_attivazione())
+        command = after.strip() if found else text.strip()
+        if found and not command:
+            return ""
+        if not command:
+            bus.publish("voice_heard", text="", note="Non ho capito, ripeti pure.")
+            return "-"
+        bus.publish("voice_heard", text=command, brand=self.active_brand)
+        try:
+            self.brain.start(self.active_brand, command, via="voce")
+        except RuntimeError as exc:
+            bus.publish("notice", level="warn", text=str(exc))
+        return command
+
+    def start_listener(self) -> str:
+        if not ww.available():
+            return "Librerie per la parola di attivazione non installate (esegui installa.bat)."
+        if not stt.available():
+            return "faster-whisper non installato (esegui installa.bat)."
+        if self.listener is None:
+            v = self.cfg.voce
+            self.listener = ww.WakeWordListener(
+                model_path=self.cfg.root / v.get("modello_vosk", ""),
+                names=self.cfg.parole_attivazione(),
+                on_status=self.on_voice_status,
+                on_command=self.on_voice_command,
+                silence_s=float(v.get("silenzio_fine_comando", 1.4)),
+                max_s=float(v.get("durata_massima_comando", 25)),
+            )
+        self.listener.start()
+        return ""
+
+    def stop_listener(self) -> None:
+        if self.listener:
+            self.listener.stop()
+
+    def snapshot(self) -> dict:
+        brands = self.store.list_brands()
+        return {
+            "versione": __version__,
+            "nome": self.cfg.nome,
+            "utente": self.cfg.utente,
+            "brand_attivo": self.active_brand,
+            "brands": brands,
+            "fasi": self.cfg.fasi,
+            "task": self.store.all_tasks(),
+            "cervello": {"pronto": self.brain.ready, "percorso": self.brain.claude, "modalita": self.brain.mode,
+                          "occupato": self.brain.busy_brands()},
+            "voce": {
+                "stt": stt.available(), "tts": tts.available(), "attivazione_disponibile": ww.available(),
+                "attivazione_accesa": bool(self.listener and self.listener.running),
+                "stato": self.voice_state, "leggi_risposte": bool(self.cfg.voce.get("leggi_risposte_ad_alta_voce")),
+                "parole": self.cfg.parole_attivazione(),
+            },
+            "workspace": str(self.store.ws),
+        }
+
+
+def _err(msg: str, code: int = 400) -> JSONResponse:
+    return JSONResponse({"errore": msg}, status_code=code)
+
+
+def create_app(cfg: Config | None = None) -> Starlette:
+    cfg = cfg or load_config()
+    state = AppState(cfg)
+
+    async def index(_request: Request):
+        return FileResponse(WEB_DIR / "index.html")
+
+    async def api_state(_request: Request):
+        return JSONResponse(state.snapshot())
+
+    async def api_events(request: Request):
+        queue = bus.subscribe()
+
+        async def stream():
+            try:
+                yield sse_format({"type": "hello", "nome": cfg.nome})
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        payload = await asyncio.wait_for(queue.get(), timeout=15)
+                        yield sse_format(payload)
+                    except asyncio.TimeoutError:
+                        yield ": ping\n\n"
+            finally:
+                bus.unsubscribe(queue)
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def api_chat(request: Request):
+        body = await request.json()
+        text = str(body.get("testo") or "").strip()
+        brand = body.get("brand") or state.active_brand
+        via = "voce" if body.get("via") == "voce" else "testo"
+        mode = body.get("modalita") if body.get("modalita") in ("guidato", "autonomo") else None
+        if not text:
+            return _err("Messaggio vuoto")
+        try:
+            state.store.brand_dir(brand)
+            run_id = state.brain.start(brand, text, via=via, mode=mode)
+        except (ValueError, RuntimeError) as exc:
+            return _err(str(exc), 409)
+        return JSONResponse({"run_id": run_id})
+
+    async def api_stop(request: Request):
+        body = await request.json()
+        ok = state.brain.stop(run_id=body.get("run_id"), brand=body.get("brand"))
+        return JSONResponse({"fermato": ok})
+
+    async def api_history(request: Request):
+        brand = request.query_params.get("brand") or state.active_brand
+        try:
+            state.store.brand_dir(brand)
+        except ValueError as exc:
+            return _err(str(exc))
+        return JSONResponse({"brand": brand, "messaggi": state.store.history(brand)})
+
+    async def api_new_session(request: Request):
+        body = await request.json()
+        brand = body.get("brand") or state.active_brand
+        state.store.set_session(brand, None)
+        state.store.append_chat(brand, "sistema", "Nuova conversazione: il contesto precedente resta nei file del brand.")
+        bus.publish("state_changed", brand=brand)
+        return JSONResponse({"ok": True})
+
+    async def api_brands(request: Request):
+        if request.method == "GET":
+            return JSONResponse(state.store.list_brands())
+        body = await request.json()
+        try:
+            info = await asyncio.to_thread(state.store.create_brand, str(body.get("nome") or ""))
+        except ValueError as exc:
+            return _err(str(exc))
+        state.active_brand = info["slug"]
+        state.save_prefs(brand_attivo=info["slug"])
+        bus.publish("state_changed", brand=info["slug"])
+        return JSONResponse(info)
+
+    async def api_active(request: Request):
+        body = await request.json()
+        brand = body.get("brand") or HUB
+        try:
+            state.store.brand_dir(brand)
+        except ValueError as exc:
+            return _err(str(exc))
+        state.active_brand = brand
+        state.save_prefs(brand_attivo=brand)
+        bus.publish("state_changed", brand=brand)
+        return JSONResponse({"brand_attivo": brand})
+
+    async def api_mode(request: Request):
+        body = await request.json()
+        if body.get("modalita") not in ("guidato", "autonomo"):
+            return _err("Modalità non valida")
+        state.brain.mode = body["modalita"]
+        bus.publish("state_changed")
+        return JSONResponse({"modalita": state.brain.mode})
+
+    async def api_tasks(request: Request):
+        if request.method == "GET":
+            return JSONResponse(state.store.all_tasks())
+        body = await request.json()
+        brand = body.get("brand") or state.active_brand
+        try:
+            task = state.store.add_task(brand, str(body.get("testo") or ""), str(body.get("scadenza") or ""))
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("state_changed", brand=brand)
+        return JSONResponse(task)
+
+    async def api_task_item(request: Request):
+        brand, task_id = request.path_params["brand"], request.path_params["task_id"]
+        try:
+            state.store.brand_dir(brand)
+        except ValueError as exc:
+            return _err(str(exc))
+        if request.method == "DELETE":
+            ok = state.store.delete_task(brand, task_id)
+        else:
+            body = await request.json()
+            ok = state.store.update_task(brand, task_id, **{k: v for k, v in body.items() if k in ("testo", "fatto", "scadenza")})
+        bus.publish("state_changed", brand=brand)
+        return JSONResponse({"ok": bool(ok)})
+
+    async def api_files(request: Request):
+        brand = request.query_params.get("brand") or state.active_brand
+        try:
+            return JSONResponse(state.store.list_files(brand))
+        except ValueError as exc:
+            return _err(str(exc))
+
+    async def api_file(request: Request):
+        rel = request.query_params.get("percorso") or ""
+        try:
+            path = state.store.safe_path(rel)
+        except ValueError as exc:
+            return _err(str(exc), 403)
+        if not path.is_file():
+            return _err("File non trovato", 404)
+        if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".mp3"):
+            return FileResponse(path)
+        if path.stat().st_size > 2_000_000:
+            return _err("File troppo grande per l'anteprima", 413)
+        return PlainTextResponse(path.read_text(encoding="utf-8", errors="replace"))
+
+    async def api_open_folder(request: Request):
+        """Apre la cartella del brand in Esplora file (solo Windows)."""
+        body = await request.json()
+        try:
+            folder = state.store.brand_dir(body.get("brand") or state.active_brand)
+        except ValueError as exc:
+            return _err(str(exc))
+        import os
+        if hasattr(os, "startfile"):
+            os.startfile(str(folder))  # type: ignore[attr-defined]
+            return JSONResponse({"ok": True})
+        return JSONResponse({"ok": False, "cartella": str(folder)})
+
+    async def api_stt(request: Request):
+        if not stt.available():
+            return _err("Riconoscimento vocale non installato: esegui installa.bat", 503)
+        audio = await request.body()
+        if len(audio) < 1000:
+            return _err("Registrazione troppo corta")
+        v = cfg.voce
+        try:
+            text = await asyncio.to_thread(stt.transcribe, audio, v.get("modello_whisper", "small"), v.get("lingua", "it"))
+        except Exception as exc:  # noqa: BLE001
+            return _err(f"Errore nel riconoscimento: {exc}", 500)
+        return JSONResponse({"testo": text})
+
+    async def api_tts(request: Request):
+        body = await request.json()
+        text = str(body.get("testo") or "")
+        if not tts.available():
+            return Response(status_code=204)
+        try:
+            audio = await tts.synthesize(text, cfg.voce.get("voce_tts", "it-IT-DiegoNeural"),
+                                         cfg.voce.get("velocita_tts", "+0%"))
+        except Exception:  # noqa: BLE001 - offline o servizio non raggiungibile: il browser userà la sua voce
+            return Response(status_code=204)
+        if not audio:
+            return Response(status_code=204)
+        return Response(audio, media_type="audio/mpeg")
+
+    async def api_voice(request: Request):
+        body = await request.json()
+        action = body.get("azione")
+        if action == "accendi":
+            msg = await asyncio.to_thread(state.start_listener)
+            if msg:
+                return _err(msg, 503)
+        elif action == "spegni":
+            state.stop_listener()
+        elif action == "parlo":
+            if state.listener:
+                state.listener.muted.set()
+        elif action == "ho_finito":
+            if state.listener:
+                state.listener.muted.clear()
+        return JSONResponse({"ok": True})
+
+    async def api_brief(_request: Request):
+        try:
+            run_id = state.brain.start(HUB, "Usa la skill 'oggi' e preparami il brief del giorno per tutti i brand.",
+                                       via="testo")
+        except RuntimeError as exc:
+            return _err(str(exc), 409)
+        state.save_prefs(ultimo_brief=date.today().isoformat())
+        return JSONResponse({"run_id": run_id})
+
+    async def api_update_skills(_request: Request):
+        updated = await asyncio.to_thread(state.store.update_skills)
+        return JSONResponse({"aggiornati": updated})
+
+    async def on_startup():
+        bus.bind_loop(asyncio.get_running_loop())
+        v = cfg.voce
+        if stt.available():
+            stt.preload(v.get("modello_whisper", "small"))
+        if v.get("parola_attivazione_attiva"):
+            threading.Thread(target=state.start_listener, daemon=True).start()
+        if cfg.data["workspace"].get("brief_automatico_mattino") and state.brain.ready:
+            if state._read_prefs().get("ultimo_brief") != date.today().isoformat():
+                await api_brief(None)  # type: ignore[arg-type]
+
+    async def on_shutdown():
+        state.stop_listener()
+        for brand in state.brain.busy_brands():
+            state.brain.stop(brand=brand)
+
+    routes = [
+        Route("/", index),
+        Route("/api/stato", api_state),
+        Route("/api/eventi", api_events),
+        Route("/api/chat", api_chat, methods=["POST"]),
+        Route("/api/stop", api_stop, methods=["POST"]),
+        Route("/api/cronologia", api_history),
+        Route("/api/nuova-conversazione", api_new_session, methods=["POST"]),
+        Route("/api/brand", api_brands, methods=["GET", "POST"]),
+        Route("/api/brand-attivo", api_active, methods=["POST"]),
+        Route("/api/modalita", api_mode, methods=["POST"]),
+        Route("/api/task", api_tasks, methods=["GET", "POST"]),
+        Route("/api/task/{brand}/{task_id}", api_task_item, methods=["PATCH", "DELETE"]),
+        Route("/api/file", api_files),
+        Route("/api/file/leggi", api_file),
+        Route("/api/apri-cartella", api_open_folder, methods=["POST"]),
+        Route("/api/stt", api_stt, methods=["POST"]),
+        Route("/api/tts", api_tts, methods=["POST"]),
+        Route("/api/voce", api_voice, methods=["POST"]),
+        Route("/api/brief", api_brief, methods=["POST"]),
+        Route("/api/aggiorna-skill", api_update_skills, methods=["POST"]),
+        Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),
+    ]
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        await on_startup()
+        try:
+            yield
+        finally:
+            await on_shutdown()
+
+    app = Starlette(routes=routes, lifespan=lifespan)
+    app.state.assistente = state
+    return app

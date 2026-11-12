@@ -1,0 +1,55 @@
+# Neo — assistente AI per il business dei prodotti digitali
+
+Il tuo assistente personale che gira **sul tuo PC**: ci parli (a voce o scrivendo) e lui porta avanti ogni
+brand dalla scelta della nicchia fino alla crescita dell'account. Il nome si cambia in `config.yaml`.
+
+```
+Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude Code (il cervello)
+                                                      │                    │
+                                       parola di attivazione        skill di ogni fase, Creative
+                                       + Whisper + voce Edge         Strategist, Carousel Builder,
+                                                                     ricerca web, file del brand
+```
+
+## Cosa fa
+- **Chat scritta e vocale**: tieni premuto `Ctrl+Spazio` (o clicca il microfono) oppure dì il suo nome.
+  Risponde a voce con un riassunto breve e mostra tutto il lavoro nella dashboard.
+- **Un percorso per ogni brand** in 9 fasi: nicchia → ricerca di mercato → prodotto → offerta & prezzi →
+  funnel → account social → contenuti giornalieri → lancio → analisi & miglioramento. Ogni fase ha la sua
+  skill con il metodo (tratto dai materiali del corso e dai framework di marketing).
+- **Tutto su file**: ogni brand ha la sua cartella in `workspace/brands/<nome>/` con ricerca, prodotto,
+  offerta, funnel, contenuti del giorno, metriche, decisioni. Niente si perde.
+- **Brief del giorno**: priorità, task e contenuti da fare per tutti i brand.
+- **Task** per ogni brand (anche quelli che deve fare lui, aggiunti in automatico).
+- **Due modalità**: *Guidato* (lavora sui file e cerca sul web, ma non esegue comandi) e *Autonomo* (può
+  anche lanciare programmi, es. il Carousel Builder). Se in Guidato gli serve un comando, ti chiede l'ok con un pulsante.
+- **Usa gli agenti già installati**: Creative Strategist (copy, hook, landing, email) e Carousel Builder.
+- **Un solo programma**: si avvia senza finestre e resta acceso anche se chiudi il terminale.
+
+## Avvio rapido
+1. `installa.bat` (una volta sola) — vedi [INSTALLA.md](INSTALLA.md)
+2. `avvia-silenzioso.vbs` (oppure `avvia.bat` per vedere i messaggi) → si apre la dashboard su http://127.0.0.1:8765
+3. `ferma.bat` per spegnerlo · `avvio-automatico.bat` per farlo partire con Windows
+
+## Struttura
+```
+app/                 server, cervello (Claude Code), voce
+web/                 dashboard
+workspace_template/  manuale (CLAUDE.md), skill delle fasi, modello di brand
+workspace/           i TUOI dati (creato al primo avvio) — brand, prodotti, contenuti
+data/                cronologia chat, sessioni, log
+config.yaml          impostazioni (nome, voce, modalità, percorsi)
+.env                 chiavi segrete (mai su GitHub)
+```
+
+## Personalizzare
+- **Nome e voce**: `config.yaml` → `assistente.nome`, `voce.voce_tts`.
+- **Metodo delle fasi**: modifica le skill in `workspace/.claude/skills/<fase>/SKILL.md`.
+- **Regole generali**: `workspace/CLAUDE.md`.
+- Dopo un aggiornamento del programma: Sistema → "Aggiorna skill dal modello".
+
+## Limiti onesti
+- Il cervello usa il tuo abbonamento Claude: lavori molto lunghi su tanti brand consumano i limiti del piano.
+- La pubblicazione su Instagram e la configurazione di ManyChat/pagamenti restano a te finché non attiviamo le
+  integrazioni (servono account Business, piani a pagamento e token): lui ti prepara tutto pronto da incollare.
+- La voce di risposta (Edge TTS) richiede internet; senza, usa la voce di Windows.

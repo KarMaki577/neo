@@ -1,0 +1,20 @@
+# Segreti: MAI su GitHub
+.env
+*.key
+
+# Ambiente Python e modelli scaricati (si rigenerano con installa.bat)
+.venv/
+__pycache__/
+*.pyc
+models/
+
+# Dati di runtime
+data/logs/
+data/*.pid
+
+# File pesanti del workspace (vanno su Google Drive, non su GitHub)
+workspace/**/*.mp4
+workspace/**/*.mov
+workspace/**/*.wav
+workspace/**/*.zip
+workspace/**/media/
