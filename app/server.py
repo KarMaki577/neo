@@ -18,6 +18,7 @@ from . import __version__
 from .brain import Brain
 from .config import Config, load_config
 from .events import bus, sse_format
+from .network import build_network
 from .store import HUB, Store
 from .voice import stt, tts
 from .voice import wakeword as ww
@@ -338,6 +339,10 @@ def create_app(cfg: Config | None = None) -> Starlette:
         state.save_prefs(ultimo_brief=date.today().isoformat())
         return JSONResponse({"run_id": run_id})
 
+    async def api_network(_request: Request):
+        data = await asyncio.to_thread(build_network, cfg, state.store, state.brain.ready)
+        return JSONResponse(data)
+
     async def api_overview(request: Request):
         brand = request.query_params.get("brand") or state.active_brand
         try:
@@ -422,6 +427,7 @@ def create_app(cfg: Config | None = None) -> Starlette:
         Route("/api/brief", api_brief, methods=["POST"]),
         Route("/api/aggiorna-skill", api_update_skills, methods=["POST"]),
         Route("/api/panoramica", api_overview),
+        Route("/api/rete", api_network),
         Route("/api/aggiornamenti", api_check_update),
         Route("/api/aggiorna", api_apply_update, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),

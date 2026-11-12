@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import Config
+from .network import tool_node
 from .store import HUB, Store
 
 VOICE_RE = re.compile(r"\[\[\s*VOCE\s*:\s*(.+?)\s*\]\]", re.S | re.I)
@@ -286,7 +287,8 @@ class Brain:
                     pieces.append(block.get("text") or "")
                 elif block.get("type") == "tool_use":
                     self.publish("tool", run_id=run.id, brand=run.brand, name=block.get("name"),
-                                 detail=describe_tool(block.get("name", ""), block.get("input")), sub=sub)
+                                 detail=describe_tool(block.get("name", ""), block.get("input")), sub=sub,
+                                 nodes=tool_node(block.get("name", ""), block.get("input")))
         elif kind == "result":
             out["is_error"] = bool(ev.get("is_error"))
             out["denials"] = ev.get("permission_denials") or []

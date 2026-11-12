@@ -207,3 +207,18 @@ def test_metrics_and_overview(cfg, tmp_path):
     assert ov["tipo"] == "brand" and ov["metriche"]["disponibili"] is False
     hub = store.overview(HUB)
     assert hub["tipo"] == "hub" and hub["brands"][0]["slug"] == slug
+
+
+def test_network(cfg):
+    from app.network import build_network, tool_node
+    store = Store(cfg)
+    store.ensure_workspace()
+    slug = store.create_brand("Rete")["slug"]
+    net = build_network(cfg, store, True)
+    ids = {n["id"] for n in net["nodi"]}
+    assert {"core", "dep:strategia", "skill:nicchia", "tool:web", "svc:manychat", f"brand:{slug}"} <= ids
+    assert all(a in ids and b in ids for a, b in net["archi"])
+    assert net["riepilogo"]["nodi"] == len(net["nodi"])
+    assert tool_node("WebSearch", {"query": "x"}) == ["tool:web"]
+    assert "brand:abc" in tool_node("Write", {"file_path": "C:/neo/workspace/brands/abc/01-nicchia/x.md"})
+    assert "skill:nicchia" in tool_node("Skill", {"skill": "nicchia"})

@@ -124,6 +124,7 @@ class Store:
             "fase_corrente": stato.get("fase_corrente") or (fasi[0]["id"] if fasi else ""),
             "fasi": fasi,
             "progresso": round(100 * fatte / len(fasi)) if fasi else 0,
+            "obiettivo": stato.get("obiettivo") if isinstance(stato.get("obiettivo"), dict) else None,
             "cartella": str(d),
         }
 
@@ -269,12 +270,31 @@ class Store:
                 tasks = self.list_tasks(b["slug"])
                 b["task_aperti"] = sum(1 for t in tasks if not t.get("fatto"))
                 b["contenuti_oggi"] = (self.brand_dir(b["slug"]) / "07-contenuti" / today).is_dir()
+            totali: dict[str, float] = {}
+            precedenti: dict[str, float] = {}
+            serie: list[dict] = []
+            for b in brands:
+                m = read_metrics(self.brand_dir(b["slug"]) / "09-crescita" / "metriche.csv")
+                b["metriche7"] = m["ultimi7"]
+                for k, v in m["ultimi7"].items():
+                    totali[k] = totali.get(k, 0) + v
+                for k, v in m["precedenti7"].items():
+                    precedenti[k] = precedenti.get(k, 0) + v
+                if m["disponibili"]:
+                    if not serie:
+                        serie = [{"data": p["data"]} for p in m["serie"]]
+                    for i, p in enumerate(m["serie"]):
+                        for k, v in p.items():
+                            if k != "data":
+                                serie[i][k] = serie[i].get(k, 0) + v
             brief = self.ws / "hub" / "brief" / f"{today}.md"
             return {
                 "tipo": "hub",
                 "brands": brands,
                 "task": [t for t in self.all_tasks() if not t.get("fatto")][:12],
                 "brief_oggi": brief.read_text(encoding="utf-8", errors="replace") if brief.exists() else "",
+            "metriche": {"disponibili": bool(serie), "ultimi7": totali, "precedenti7": precedenti, "serie": serie,
+                         "colonne": sorted({k for p in serie for k in p if k != "data"})},
             }
         d = self.brand_dir(slug)
         info = self.brand_info(slug)

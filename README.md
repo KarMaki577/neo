@@ -19,6 +19,11 @@ Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude C
   skill con il metodo (tratto dai materiali del corso e dai framework di marketing).
 - **Tutto su file**: ogni brand ha la sua cartella in `workspace/brands/<nome>/` con ricerca, prodotto,
   offerta, funnel, contenuti del giorno, metriche, decisioni. Niente si perde.
+- **Plancia HUD**: al centro la sfera di particelle di Neo (reagisce alla tua voce e alla sua, accelera quando
+  lavora) con l'obiettivo principale in grande; a sinistra i parametri vitali (vendite, ricavi, iscritti, reach
+  con andamento), le direttive e i documenti; a destra il command deck con tutte le skill a un clic.
+- **Rete**: tutto il sistema come una rete neurale (reparti, skill, agenti, strumenti, API, MCP, voce, brand,
+  documenti). I nodi da attivare sono tratteggiati; quando Neo usa uno strumento il nodo si accende in diretta.
 - **Brief del giorno**: priorità, task e contenuti da fare per tutti i brand.
 - **Panoramica** (la dashboard): per ogni brand vedi dove sei nel percorso, i numeri degli ultimi 7 giorni
   (vendite, ricavi, iscritti, commenti keyword, reach, letti da `09-crescita/metriche.csv`), i contenuti di oggi,

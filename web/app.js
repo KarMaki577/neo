@@ -1,4 +1,4 @@
-/* Neo — console: reattore centrale, pannelli flottanti, barra comandi e dock. Nessuna libreria esterna. */
+/* Neo — plancia HUD: sfera di particelle, parametri vitali, command deck, conversazione e Rete. Nessuna libreria esterna. */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -9,6 +9,9 @@ const S = {
   brand: "hub",
   ov: null,             // ultima /api/panoramica
   hasMsgs: false,
+  showStream: false,    // conversazione aperta sopra la plancia
+  sphere: null, net: null, netData: null, netHidden: new Set(["documento"]),
+  audio: null,          // analizzatori audio per far reagire la sfera
   live: {},             // brand -> { runId, text, tools, el }
   lastVia: {},
   speaking: false,
@@ -94,61 +97,21 @@ function md(src) {
 }
 
 
-// ------------------------------------------------------------------ reattore
-const SEG_GAP = 7;
-function arcPath(cx, cy, r, a0, a1) {
-  const rad = a => (a - 90) * Math.PI / 180;
-  const p = a => [cx + r * Math.cos(rad(a)), cy + r * Math.sin(rad(a))];
-  const [x0, y0] = p(a0), [x1, y1] = p(a1);
-  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
-}
-
-function iris(state = "") {
-  return `<svg viewBox="0 0 60 60" aria-hidden="true"><g class="presence ${state}">
-    <circle cx="30" cy="30" r="27" class="v-halo"/><circle cx="30" cy="30" r="19" class="v-ring"/>
-    <circle cx="30" cy="30" r="19" class="v-arc"/><circle cx="30" cy="30" r="7.5" class="v-core"/></g></svg>`;
-}
-
-function drawReactor() {
-  const b = brandInfo();
-  const ticks = Array.from({ length: 72 }, (_, i) => {
-    const a = i * 5, long = i % 6 === 0;
-    const r1 = 126, r2 = long ? 117 : 121, rad = (a - 90) * Math.PI / 180;
-    return `<line class="r-tick" x1="${130 + r1 * Math.cos(rad)}" y1="${130 + r1 * Math.sin(rad)}" x2="${130 + r2 * Math.cos(rad)}" y2="${130 + r2 * Math.sin(rad)}"/>`;
-  }).join("");
-  let segs;
-  if (b) {
-    const n = b.fasi.length, step = 360 / n;
-    segs = b.fasi.map((f, i) => `<path class="r-seg ${f.stato}" data-phase="${f.id}" d="${arcPath(130, 130, 102, i * step + SEG_GAP / 2, (i + 1) * step - SEG_GAP / 2)}"><title>${esc(f.nome)}</title></path>`).join("");
-  } else {
-    const list = S.st.brands, n = Math.max(list.length, 1), step = 360 / n;
-    segs = list.length ? list.map((x, i) => {
-      const a0 = i * step + SEG_GAP / 2, a1 = (i + 1) * step - SEG_GAP / 2, done = a0 + (a1 - a0) * (x.progresso / 100);
-      return `<path class="r-seg" data-slug="${esc(x.slug)}" d="${arcPath(130, 130, 102, a0, a1)}"><title>${esc(x.nome)}: ${x.progresso}%</title></path>` +
-        (x.progresso > 0 ? `<path class="r-seg fatto" data-slug="${esc(x.slug)}" d="${arcPath(130, 130, 102, a0, Math.max(done, a0 + 1))}"/>` : "");
-    }).join("") : `<circle cx="130" cy="130" r="102" class="r-seg"/>`;
-  }
-  $("#reactor").innerHTML = `<g class="r-ticks">${ticks}</g><circle class="r-orbit" cx="130" cy="130" r="112"/>${segs}
-    <g transform="translate(70 70) scale(2)"><g class="presence">
-      <circle cx="30" cy="30" r="27" class="v-halo"/><circle cx="30" cy="30" r="19" class="v-ring"/>
-      <circle cx="30" cy="30" r="19" class="v-arc"/><circle cx="30" cy="30" r="7.5" class="v-core"/></g></g>`;
-  $$("#reactor [data-phase]").forEach(p => p.onclick = () => workOnPhase(p.dataset.phase));
-  $$("#reactor [data-slug]").forEach(p => p.onclick = () => selectBrand(p.dataset.slug));
-}
-
 // ------------------------------------------------------------------ stato
 const brandInfo = (slug = S.brand) => (S.st?.brands || []).find(b => b.slug === slug);
 const brandName = slug => slug === "hub" ? "Hub" : (brandInfo(slug)?.nome || slug);
 function initials(name) { const w = name.trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : name.slice(0, 2)).toUpperCase(); }
 function greet() { const h = new Date().getHours(); return h < 13 ? "Buongiorno" : h < 18 ? "Buon pomeriggio" : "Buonasera"; }
+const METRIC_LABEL = { vendite: "Vendite", ricavi: "Ricavi", iscritti: "Iscritti", reach: "Reach", commenti_keyword: "Commenti keyword", views: "Views", follow: "Nuovi follower" };
 
 async function refresh() {
   try { S.st = await api("/api/stato"); }
   catch { toast("Neo non risponde: è acceso?", "err"); return; }
   if (!S._init) { S.brand = S.st.brand_attivo || "hub"; S._init = true; }
   document.title = S.st.nome;
-  $("#wmName").textContent = S.st.nome.toUpperCase();
-  renderSignals(); renderDock(); renderCoreLabel(); drawReactor(); renderPresence(); renderListenLine(); renderMode();
+  $("#wmName").textContent = S.st.nome.toUpperCase().split("").join(".") + ".";
+  $("#wmSub").textContent = S.brand === "hub" ? "centro di comando per prodotti digitali" : `${brandName(S.brand)}${brandInfo()?.handle ? ", " + brandInfo().handle : ""}`;
+  renderSignals(); renderDock(); renderMode(); renderPresence(); renderListenLine(); renderStreamVisibility();
   await loadOverview();
 }
 
@@ -156,16 +119,17 @@ function renderSignals() {
   const c = S.st.cervello, v = S.st.voce, busy = (c.occupato || []).length;
   const sig = (cls, text) => `<span class="signal ${cls}"><i></i>${esc(text)}</span>`;
   $("#signals").innerHTML = [
-    sig(c.pronto ? "on" : "off", c.pronto ? "Cervello online" : "Cervello non trovato"),
-    sig(busy ? "hot" : "on", busy ? `Al lavoro su ${busy}` : "In attesa"),
-    sig(v.attivazione_accesa ? "on" : "", v.attivazione_accesa ? `Ascolto «${v.parole[0]}»` : "Ascolto spento"),
+    sig(c.pronto ? "on" : "off", c.pronto ? "cervello online" : "cervello assente"),
+    sig(busy ? "hot" : "on", busy ? `al lavoro su ${busy}` : "pronto"),
+    sig(v.attivazione_accesa ? "on" : "", v.attivazione_accesa ? `ascolto «${v.parole[0].toLowerCase()}»` : "ascolto spento"),
+    sig(c.modalita === "autonomo" ? "hot" : "on", c.modalita),
   ].join("");
-  $("#ctx").textContent = S.brand === "hub" ? "Hub" : brandName(S.brand);
 }
 
 function tickClock() {
   const d = new Date();
   $("#clockTime").textContent = d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  $("#clockSec").textContent = String(d.getSeconds()).padStart(2, "0");
   $("#clockDate").textContent = d.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" });
 }
 
@@ -181,63 +145,119 @@ function renderDock() {
 
 function renderMode() {
   const auto = S.st.cervello.modalita === "autonomo";
-  const m = $("#btnMode");
-  m.textContent = auto ? "Autonomo" : "Guidato";
-  m.classList.toggle("auto", auto);
+  $("#btnMode").textContent = auto ? "Autonomo" : "Guidato";
+  $("#btnMode").classList.toggle("auto", auto);
+  $("#btnMode").title = auto ? "Autonomo: può anche eseguire programmi sul PC. Clicca per tornare a Guidato."
+                             : "Guidato: lavora sui file e cerca sul web, per i programmi chiede il tuo ok. Clicca per Autonomo.";
 }
 
-function renderCoreLabel() {
-  const b = brandInfo(), st = S.st;
-  const core = $("#core");
-  core.classList.toggle("talking", S.hasMsgs || !!S.live[S.brand]);
-  if (b) {
+// ------------------------------------------------------------------ obiettivo principale (il numero grande)
+function directiveData() {
+  const d = S.ov; if (!d) return null;
+  const m = d.metriche || { disponibili: false, ultimi7: {} };
+  if (d.tipo === "brand") {
+    const b = d.brand, goal = b.obiettivo;
+    if (goal && goal.metrica) {
+      const val = m.ultimi7?.[goal.metrica] ?? 0;
+      return { lbl: goal.etichetta || METRIC_LABEL[goal.metrica] || goal.metrica, num: val, unit: goal.metrica === "ricavi" ? "€" : "", target: goal.target,
+               foot: [["obiettivo", fmtNum(goal.target)], ["ultimi", "7 giorni"], ["percorso", b.progresso + "%"]] };
+    }
+    if (m.disponibili) {
+      const k = m.ultimi7.vendite != null ? "vendite" : Object.keys(m.ultimi7)[0];
+      return { lbl: `${METRIC_LABEL[k] || k}, ultimi 7 giorni`, num: m.ultimi7[k], unit: "", foot: [["percorso", b.progresso + "%"], ["fase", (b.fasi.findIndex(f => f.id === b.fase_corrente) + 1) + " di 9"]] };
+    }
     const cur = b.fasi.find(f => f.id === b.fase_corrente);
-    $("#coreTitle").textContent = b.nome;
-    $("#coreSub").textContent = S.hasMsgs ? `${cur ? cur.nome : ""}, ${b.progresso}%` : (b.nicchia || "Nicchia ancora da scegliere") + (b.handle ? `, ${b.handle}` : "");
-  } else {
-    $("#coreTitle").textContent = S.hasMsgs ? st.nome : `${greet()}${st.utente ? ", " + st.utente : ""}.`;
-    $("#coreSub").textContent = S.hasMsgs ? "Hub" : (st.brands.length
-      ? `${st.brands.length} brand in corsa. Toccane uno sull'anello o nel dock, oppure dimmi cosa facciamo.`
-      : `Sono ${st.nome}. Costruiamo brand che vendono, dalla nicchia ai contenuti di ogni giorno. Parlami o scrivimi qui sotto.`);
+    return { lbl: `Percorso, ${cur ? cur.nome.toLowerCase() : ""}`, num: b.progresso, unit: "%", target: 100,
+             foot: [["fase", (b.fasi.indexOf(cur) + 1) + " di 9"], ["da fare", (d.task || []).filter(t => !t.fatto).length], ["documenti", d.recenti.length ? "in archivio" : "nessuno"]] };
   }
-  let starters = $("#starters");
-  if (!S.hasMsgs && !S.live[S.brand]) {
-    const ideas = b ? [
-      ["Riprendi da dove eravamo", "Dove siamo arrivati con questo brand? Riassumi e dimmi il prossimo passo."],
-      ["Contenuti di oggi", "Usa la skill contenuti e prepara il pacchetto di oggi."],
-      ["Cosa manca per vendere?", "Cosa manca a questo brand per iniziare a vendere? Elenca in ordine di priorità."],
-    ] : [
-      [st.brands.length ? "Crea un nuovo brand" : "Crea il primo brand", null],
-      ["Proponimi 10 nicchie", "Proponimi 10 nicchie per prodotti digitali in Italia adatte a me, poi valutiamo le migliori."],
-      ["Brief di oggi", "Usa la skill oggi e preparami il brief del giorno."],
-      ["Come lavoriamo insieme?", "Spiegami in breve cosa sai fare e come lavoriamo insieme, passo per passo."],
-    ];
-    if (!starters) { starters = document.createElement("div"); starters.id = "starters"; starters.className = "starters"; $(".core-label").appendChild(starters); }
-    starters.innerHTML = ideas.map(([l, p]) => `<button class="starter" data-p="${esc(p || "")}">${esc(l)}</button>`).join("");
-    $$(".starter", starters).forEach(c => c.onclick = () => c.dataset.p ? send(c.dataset.p) : newBrand());
-  } else if (starters) starters.remove();
+  if (m.disponibili && m.ultimi7.vendite != null) {
+    return { lbl: "Vendite di tutti i brand, ultimi 7 giorni", num: m.ultimi7.vendite, unit: "",
+             foot: [["brand", d.brands.length], ["ricavi", fmtNum(m.ultimi7.ricavi) + " €"], ["iscritti", fmtNum(m.ultimi7.iscritti)]] };
+  }
+  return { lbl: "Brand in costruzione", num: d.brands.length, unit: "", foot: [["da fare", (S.st.task || []).filter(t => !t.fatto).length], ["oggi", new Date().toLocaleDateString("it-IT", { day: "numeric", month: "long" })]] };
 }
 
-// ------------------------------------------------------------------ pannelli (HUD)
+function renderDirective() {
+  const el = $("#directive"), x = directiveData();
+  if (!x) { el.innerHTML = ""; return; }
+  const pct = x.target ? Math.min(100, Math.round((x.num || 0) / x.target * 100)) : null;
+  const b = brandInfo(), st = S.st;
+  const ideas = b ? [
+    ["Riprendi da dove eravamo", "Dove siamo arrivati con questo brand? Riassumi e dimmi il prossimo passo."],
+    ["Cosa manca per vendere?", "Cosa manca a questo brand per iniziare a vendere? Elenca in ordine di priorità."],
+  ] : [
+    [st.brands.length ? "Crea un nuovo brand" : "Crea il primo brand", null],
+    ["Proponimi 10 nicchie", "Proponimi 10 nicchie per prodotti digitali in Italia adatte a me, poi valutiamo le migliori."],
+    ["Come lavoriamo insieme?", "Spiegami in breve cosa sai fare e come lavoriamo insieme, passo per passo."],
+  ];
+  el.innerHTML = `<div class="lbl"><b>obiettivo principale</b>  ${esc(x.lbl.toLowerCase())}</div>
+    <div class="num">${x.num == null ? "—" : esc(fmtNum(x.num))}${x.unit ? `<small>${esc(x.unit)}</small>` : ""}</div>
+    ${pct != null ? `<div class="bar"><span style="width:${Math.max(pct, 1)}%"></span></div>` : `<div class="bar"><span style="width:100%;opacity:.25"></span></div>`}
+    <div class="foot">${x.foot.map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join("")}</div>
+    ${S.hasMsgs ? "" : `<div class="starters">${ideas.map(([l, p]) => `<button class="starter" data-p="${esc(p || "")}">${esc(l)}</button>`).join("")}</div>`}`;
+  $$(".starter", el).forEach(c => c.onclick = () => c.dataset.p ? send(c.dataset.p) : newBrand());
+}
+
+// ------------------------------------------------------------------ pannelli
 async function loadOverview() {
   try { S.ov = await api(`/api/panoramica?brand=${encodeURIComponent(S.brand)}`); } catch { S.ov = null; }
-  renderLeft(); renderRight();
+  renderLeft(); renderRight(); renderDirective();
+}
+
+function sparkPath(vals, w = 260, h = 26) {
+  const max = Math.max(...vals, 1);
+  const pts = vals.map((v, i) => [i * (w / Math.max(1, vals.length - 1)), h - 2 - (v / max) * (h - 5)]);
+  const l = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="${l} L ${w} ${h} L 0 ${h} Z"/><path class="l" d="${l}"/></svg>`;
+}
+
+function vitalsBlock() {
+  const d = S.ov, m = d?.metriche;
+  let rows = "";
+  if (m && m.disponibili) {
+    rows = ["vendite", "ricavi", "iscritti", "reach"].filter(k => m.ultimi7[k] != null || (m.colonne || []).includes(k)).map(k => {
+      const now = m.ultimi7[k], prev = m.precedenti7[k];
+      let delta = "", cls = "";
+      if (now != null && prev) { const p = Math.round((now - prev) / prev * 100); delta = `${p > 0 ? "▲" : p < 0 ? "▼" : "■"} ${Math.abs(p)}% / sett`; cls = p > 0 ? "up" : p < 0 ? "down" : ""; }
+      return `<div class="vital"><div class="top"><span class="k">${esc((METRIC_LABEL[k] || k).toLowerCase())}</span><span class="d ${cls}">${delta}</span></div>
+        <div class="v">${fmtNum(now)}${k === "ricavi" ? "<small>€</small>" : ""}</div>${sparkPath(m.serie.map(p => p[k] || 0))}</div>`;
+    }).join("");
+  } else if (d?.tipo === "brand") {
+    const b = d.brand, open = (d.task || []).filter(t => !t.fatto).length;
+    rows = `<div class="vital"><div class="top"><span class="k">percorso</span><span class="d">${b.fasi.filter(f => f.stato === "fatto").length} / 9 fasi</span></div><div class="v">${b.progresso}<small>%</small></div></div>
+      <div class="vital"><div class="top"><span class="k">da fare</span></div><div class="v">${open}</div></div>
+      <p class="muted" style="margin:10px 0 0">Vendite, iscritti e reach compaiono qui quando registri i primi numeri dell'account.</p>`;
+  } else if (d) {
+    const open = (S.st.task || []).filter(t => !t.fatto).length;
+    rows = `<div class="vital"><div class="top"><span class="k">brand</span></div><div class="v">${d.brands.length}</div></div>
+      <div class="vital"><div class="top"><span class="k">da fare</span></div><div class="v">${open}</div></div>`;
+  }
+  return `<section><h2>parametri vitali <span>7 giorni</span></h2>${rows}</section>`;
 }
 
 function tasksBlock() {
   const all = S.st.task || [];
   const mine = all.filter(t => t.brand === S.brand).sort((a, b) => a.fatto - b.fatto);
   const others = S.brand === "hub" ? all.filter(t => t.brand !== "hub" && !t.fatto) : [];
-  const list = mine.concat(others);
-  return `<section><h2>Da fare</h2>
-    <form class="task-add" id="taskForm"><input id="taskInput" placeholder="${S.brand === "hub" ? "Aggiungi un'attività" : "Aggiungi un'attività per " + esc(brandName(S.brand))}" aria-label="Nuova attività"></form>
+  const list = mine.concat(others).slice(0, 8);
+  return `<section><h2>direttive <span>${list.filter(t => !t.fatto).length} aperte</span></h2>
+    <form class="task-add" id="taskForm"><input id="taskInput" placeholder="Aggiungi una direttiva" aria-label="Nuova attività"></form>
     <ul class="tasks">${list.length ? list.map(t => `<li class="${t.fatto ? "done" : ""}" data-brand="${esc(t.brand)}" data-id="${esc(t.id)}">
-      <input type="checkbox" ${t.fatto ? "checked" : ""} aria-label="Fatto"><span class="t">${esc(t.testo)}${t.brand !== S.brand ? `<span class="who">${esc(brandName(t.brand))}</span>` : ""}${t.scadenza ? `<span class="who">entro ${esc(t.scadenza)}</span>` : ""}</span>
-      <button class="x" aria-label="Elimina">✕</button></li>`).join("") : `<li class="empty">Niente in sospeso. Le attività che Neo ti assegna compaiono qui.</li>`}</ul></section>`;
+      <input type="checkbox" ${t.fatto ? "checked" : ""} aria-label="Fatto"><span class="t">${esc(t.testo)}${t.brand !== S.brand ? `<span class="who">${esc(brandName(t.brand))}</span>` : ""}</span>
+      <button class="x" aria-label="Elimina">✕</button></li>`).join("") : `<li class="empty">Niente in sospeso.</li>`}</ul></section>`;
+}
+
+function docsBlock() {
+  const d = S.ov;
+  if (!d || d.tipo !== "brand") return "";
+  return `<section><h2>documenti <span>recenti</span></h2>${d.recenti.length
+    ? `<ul class="list-plain docs-mini">${d.recenti.slice(0, 5).map(f => `<li><button data-doc="${esc(f.percorso)}">${esc(f.nome)}</button><span class="meta">${esc(f.cartella === "." ? "" : f.cartella.split("/")[0])}</span></li>`).join("")}</ul>`
+    : `<p class="muted">L'archivio è vuoto: si riempie lavorando sulle fasi.</p>`}</section>`;
 }
 
 function bindTasks(root) {
-  $("#taskForm", root).onsubmit = async e => {
+  const f = $("#taskForm", root); if (!f) return;
+  f.onsubmit = async e => {
     e.preventDefault();
     const testo = $("#taskInput", root).value.trim(); if (!testo) return;
     await api("/api/task", { json: { brand: S.brand, testo } }); refresh();
@@ -249,83 +269,67 @@ function bindTasks(root) {
 }
 
 function renderLeft() {
-  const el = $("#hudLeft"), b = brandInfo();
+  const el = $("#hudLeft");
+  el.innerHTML = vitalsBlock() + tasksBlock() + docsBlock();
+  bindTasks(el); bindActions(el);
+}
+
+// Command deck: le skill a portata di clic
+const DECK_BRAND = [
+  ["Nicchia", "nicchia"], ["Ricerca", "ricerca"], ["Prodotto", "prodotto"], ["Offerta", "offerta"], ["Funnel", "funnel"],
+  ["Account", "account"], ["Contenuti", "contenuti"], ["Lancio", "lancio"], ["Analisi", "crescita"],
+];
+const DECK_EXTRA = [
+  ["Contenuti di oggi", "Usa la skill contenuti e prepara il pacchetto di contenuti di oggi."],
+  ["Registra numeri", "Voglio registrare i numeri di questa settimana. Dimmi esattamente quali dati prendere da Instagram e dagli altri strumenti, poi li salvi in 09-crescita/metriche.csv."],
+  ["Report settimana", "Usa la skill crescita e fammi il report della settimana: numeri, collo di bottiglia, cosa ha funzionato, esperimenti."],
+  ["Backup GitHub", "Usa la skill integrazioni e fai il backup su GitHub di tutto il lavoro (commit e push), controllando prima che non ci siano segreti."],
+];
+const DECK_HUB = [
+  ["Brief di oggi", "__brief"], ["Nuovo brand", "__new"], ["10 nicchie", "Proponimi 10 nicchie per prodotti digitali in Italia adatte a me, poi valutiamo le migliori."],
+  ["Report di tutti", "Fammi un report di tutti i brand: a che punto è ciascuno, numeri, priorità della settimana."],
+  ["Idee prodotto", "Proponimi 5 idee di prodotti digitali o upsell per i brand che ho, basandoti su ricerche e domande dei clienti."],
+  ["Backup GitHub", "Usa la skill integrazioni e fai il backup su GitHub di tutto il lavoro (commit e push), controllando prima che non ci siano segreti."],
+];
+
+function renderRight() {
+  const el = $("#hudRight"), d = S.ov, b = brandInfo();
+  let deck;
   if (b) {
-    const cur = b.fasi.find(f => f.id === b.fase_corrente) || b.fasi[0];
-    el.innerHTML = `<section><h2>Missione</h2><p class="big">${esc(cur.nome)}</p>
-        <p class="note">${esc(cur.nota || "Fase " + (b.fasi.indexOf(cur) + 1) + " di " + b.fasi.length)}</p>
-        <button class="cmd-btn small" data-phase="${cur.id}">Riprendi da qui</button></section>
-      <section><h2>Percorso, ${b.progresso}%</h2><ul class="phases">${b.fasi.map(f => `<li class="${f.stato} ${f.id === b.fase_corrente ? "current" : ""}" data-phase="${f.id}">
-        <span class="dot"></span><span>${esc(f.nome)}${f.nota && f.id !== b.fase_corrente ? `<small>${esc(f.nota)}</small>` : ""}</span></li>`).join("")}</ul></section>` + tasksBlock();
+    deck = DECK_BRAND.map(([l, id]) => {
+      const f = b.fasi.find(x => x.id === id);
+      return `<button class="deck-btn ${f?.stato === "fatto" ? "done" : f?.stato === "in_corso" ? "" : "todo"}" data-phase="${id}" title="${esc(f?.nome || l)}">${esc(l)}</button>`;
+    }).join("") + DECK_EXTRA.map(([l, p]) => `<button class="deck-btn" data-prompt="${esc(p)}">${esc(l)}</button>`).join("");
   } else {
-    const list = S.st.brands;
-    el.innerHTML = `<section><h2>Brand</h2>${list.length ? `<div class="modules">${list.map(x => {
+    deck = DECK_HUB.map(([l, p]) => `<button class="deck-btn" data-prompt="${esc(p)}">${esc(l)}</button>`).join("");
+  }
+  let today = "";
+  if (d?.tipo === "brand") {
+    today = d.contenuti_oggi.length
+      ? `<ul class="list-plain">${d.contenuti_oggi.map(f => `<li><button data-doc="brands/${esc(d.brand.slug)}/07-contenuti/${esc(d.oggi)}/${esc(f)}">${esc(f)}</button></li>`).join("")}</ul>`
+      : `<p class="muted">${["contenuti", "lancio", "crescita"].includes(d.brand.fase_corrente) ? "Il pacchetto di oggi non c'è ancora." : "I contenuti giornalieri partono dalla fase 7."}</p>`;
+    const dec = d.decisioni.length ? `<ul class="list-plain">${d.decisioni.slice(0, 3).map(x => `<li>${esc(x.decisione)}<span class="meta">${esc(x.data)}</span></li>`).join("")}</ul>` : `<p class="muted">Ancora nessuna decisione registrata.</p>`;
+    today = `<section><h2>oggi <span>${esc(d.oggi.split("-").reverse().slice(0, 2).join("/"))}</span></h2>${today}</section><section><h2>decisioni</h2>${dec}</section>`;
+  } else if (d) {
+    today = `<section><h2>piano di oggi</h2>${d.brief_oggi ? `<div class="md brief-md">${md(stripVoice(d.brief_oggi))}</div>` : `<p class="muted">Non ancora pronto: premi Brief di oggi.</p>`}</section>
+      <section><h2>brand <span>${d.brands.length}</span></h2>${d.brands.length ? `<div class="modules">${d.brands.map(x => {
         const cur = x.fasi.find(f => f.id === x.fase_corrente);
         return `<button class="module" data-slug="${esc(x.slug)}"><b>${esc(x.nome)}</b><span class="pct">${x.progresso}%</span>
           <span class="meter"><span style="width:${Math.max(x.progresso, 2)}%"></span></span><small>${esc(cur ? cur.nome : "")}</small></button>`;
-      }).join("")}</div>` : `<p class="muted">Ancora nessun brand.</p><button class="cmd-btn small" data-act="new">Crea il primo brand</button>`}</section>` + tasksBlock();
+      }).join("")}</div>` : `<p class="muted">Nessun brand: crealo dal dock o dal command deck.</p>`}</section>`;
   }
-  bindTasks(el);
+  el.innerHTML = `<section><h2>command deck <span>${b ? "skill del brand" : "hub"}</span></h2><div class="deck-grid">${deck}</div>
+    ${b ? `<div class="deck-note">Pallino pieno: fase in corso. Verde: fatta. Vuoto: da fare.</div>` : ""}</section>${today}`;
   bindActions(el);
-}
-
-function renderRight() {
-  const el = $("#hudRight"), d = S.ov;
-  if (!d) { el.innerHTML = ""; return; }
-  if (d.tipo === "hub") {
-    el.innerHTML = `<section><h2>Piano di oggi</h2>${d.brief_oggi
-      ? `<div class="md brief-md">${md(stripVoice(d.brief_oggi))}</div>`
-      : `<p class="muted">Non è ancora pronto. Neo legge tutti i brand e ti dice da cosa partire.</p><button class="cmd-btn small" data-act="brief">Prepara il brief</button>`}</section>
-      <section><h2>Oggi sui brand</h2>${d.brands.length ? `<ul class="list-plain">${d.brands.map(x => `<li><button data-slug="${esc(x.slug)}">${esc(x.nome)}</button>
-        <span class="meta">${x.contenuti_oggi ? "Contenuti di oggi pronti" : "Contenuti di oggi da preparare"}, ${x.task_aperti} da fare</span></li>`).join("")}</ul>` : `<p class="muted">Quando crei un brand, qui vedi lo stato di ognuno.</p>`}</section>`;
-  } else {
-    const m = d.metriche;
-    let nums;
-    if (!m.disponibili) {
-      nums = `<p class="muted">Nessun numero registrato. Quando l'account è attivo incolla in chat gli insights di Instagram o le vendite: Neo li salva e qui vedi vendite, iscritti e reach.</p>
-        <button class="cmd-btn small ghost" data-act="metrics">Registra i numeri</button>`;
-    } else {
-      const keys = [["vendite", "Vendite"], ["ricavi", "Ricavi €"], ["iscritti", "Iscritti"], ["commenti_keyword", "Commenti keyword"], ["reach", "Reach"]];
-      nums = `<div class="kpis">${keys.map(([k, label], i) => {
-        const now = m.ultimi7[k], prev = m.precedenti7[k];
-        let delta = "", cls = "flat";
-        if (now != null && prev) { const p = Math.round((now - prev) / prev * 100); delta = `${p > 0 ? "+" : ""}${p}% sett. prima`; cls = p > 0 ? "up" : p < 0 ? "down" : "flat"; }
-        return `<div class="kpi ${i === 4 ? "wide" : ""}"><div class="v">${fmtNum(now)}</div><div class="k">${label}</div><div class="d ${cls}">${delta}</div></div>`;
-      }).join("")}</div>${spark(m.serie, m.colonne.includes("vendite") ? "vendite" : m.colonne[0])}`;
-    }
-    const b = d.brand;
-    const today = d.contenuti_oggi.length
-      ? `<ul class="list-plain">${d.contenuti_oggi.map(f => `<li><button data-doc="brands/${esc(b.slug)}/07-contenuti/${esc(d.oggi)}/${esc(f)}">${esc(f)}</button></li>`).join("")}</ul>`
-      : `<p class="muted">${["contenuti", "lancio", "crescita"].includes(b.fase_corrente) ? "Il pacchetto di oggi non c'è ancora." : "I contenuti giornalieri partono dalla fase 7."}</p>
-         <button class="cmd-btn small ghost" data-act="today">Prepara i contenuti</button>`;
-    const dec = d.decisioni.length
-      ? `<ul class="list-plain">${d.decisioni.slice(0, 3).map(x => `<li>${esc(x.decisione)}<span class="meta">${esc(x.data)}</span></li>`).join("")}</ul>`
-      : `<p class="muted">Le scelte importanti finiscono qui, con il perché.</p>`;
-    el.innerHTML = `<section><h2>Ultimi 7 giorni</h2>${nums}</section><section><h2>Oggi</h2>${today}</section><section><h2>Decisioni</h2>${dec}</section>`;
-  }
-  bindActions(el);
-}
-
-function spark(serie, key) {
-  const vals = serie.map(p => p[key] || 0), max = Math.max(...vals, 1), w = 300, h = 56;
-  const pts = vals.map((v, i) => [i * (w / (vals.length - 1)), h - 3 - (v / max) * (h - 8)]);
-  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Andamento ${esc(key)} negli ultimi 28 giorni">
-    <defs><linearGradient id="sparkFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-    <path class="area" d="${line} L ${w} ${h} L 0 ${h} Z"/><path class="line" d="${line}"/></svg>
-    <div class="muted" style="font-size:12px">${esc(key.replace("_", " "))}, ultimi 28 giorni</div>`;
 }
 
 function bindActions(root) {
-  $$("[data-slug]", root).forEach(b => { if (!b.onclick) b.onclick = () => selectBrand(b.dataset.slug); });
+  $$("[data-slug]", root).forEach(b => b.onclick = () => selectBrand(b.dataset.slug));
   $$("[data-phase]", root).forEach(b => b.onclick = () => workOnPhase(b.dataset.phase));
   $$("[data-doc]", root).forEach(b => b.onclick = () => openArchive(b.dataset.doc));
-  $$("[data-act]", root).forEach(b => b.onclick = () => {
-    const a = b.dataset.act;
-    if (a === "new") newBrand();
-    else if (a === "brief") brief();
-    else if (a === "today") send("Usa la skill contenuti e prepara il pacchetto di contenuti di oggi.");
-    else if (a === "metrics") send("Voglio registrare i numeri di questa settimana. Dimmi esattamente quali dati prendere da Instagram e dagli altri strumenti, poi li salvi in 09-crescita/metriche.csv.");
+  $$("[data-prompt]", root).forEach(b => b.onclick = () => {
+    const p = b.dataset.prompt;
+    if (p === "__brief") brief(); else if (p === "__new") newBrand(); else send(p);
   });
 }
 
@@ -335,7 +339,7 @@ function workOnPhase(id) {
   send(`Lavoriamo sulla fase "${f.nome}". Usa la skill "${f.id}", guarda cosa è già stato fatto nella cartella del brand e dimmi da dove ripartiamo.`);
 }
 
-// ------------------------------------------------------------------ presenza e voce
+// ------------------------------------------------------------------ sfera, voce, audio
 function presenceState() {
   if (S.st && !S.st.cervello.pronto) return "off";
   if (Rec.mr) return "recording";
@@ -345,22 +349,54 @@ function presenceState() {
   if (S.live[S.brand]) return "working";
   return "";
 }
-
 function renderPresence() {
   const st = presenceState();
-  $$(".presence").forEach(g => g.setAttribute("class", "presence " + st));
+  if (S.sphere) S.sphere.setState(st);
+  $("#btnMic").classList.toggle("rec", st === "recording");
 }
 
 function renderListenLine() {
   const v = S.st?.voce; if (!v) return;
   const vs = v.stato?.stato;
-  let txt = "";
+  let txt;
   if (Rec.mr) txt = "Ti ascolto. Clicca di nuovo o rilascia Ctrl+Spazio quando hai finito.";
   else if (vs === "comando" || vs === "trascrivo") txt = v.stato.messaggio;
-  else if (S.live[S.brand]) txt = "Neo sta lavorando";
-  else if (v.attivazione_accesa) txt = `Dì «${v.parole[0]}» oppure tieni premuto Ctrl+Spazio`;
-  else txt = "Tieni premuto Ctrl+Spazio per parlare";
+  else if (S.live[S.brand]) txt = S.live[S.brand].tools.length ? S.live[S.brand].tools[S.live[S.brand].tools.length - 1].detail : "Neo sta lavorando";
+  else if (v.attivazione_accesa) txt = `Dì «${v.parole[0]}», tocca la sfera o tieni premuto Ctrl+Spazio`;
+  else txt = "Tocca la sfera o tieni premuto Ctrl+Spazio per parlare";
   $("#listenLine").textContent = txt;
+}
+
+// livello audio in tempo reale (tua voce o sua voce) per far pulsare la sfera
+function audioCtx() {
+  if (!S.audio) {
+    try { S.audio = { ctx: new (window.AudioContext || window.webkitAudioContext)() }; } catch { S.audio = { ctx: null }; }
+  }
+  if (S.audio.ctx?.state === "suspended") S.audio.ctx.resume();
+  return S.audio.ctx;
+}
+function meter(analyser) {
+  const buf = new Uint8Array(analyser.fftSize);
+  const tick = () => {
+    if (!analyser._on) { S.sphere?.setLevel(0); return; }
+    analyser.getByteTimeDomainData(buf);
+    let sum = 0; for (const v of buf) { const x = (v - 128) / 128; sum += x * x; }
+    S.sphere?.setLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4));
+    requestAnimationFrame(tick);
+  };
+  analyser._on = true; tick();
+}
+function playerAnalyser() {
+  const ctx = audioCtx(); if (!ctx) return null;
+  if (!S.audio.player) {
+    try {
+      const src = ctx.createMediaElementSource($("#player"));
+      const an = ctx.createAnalyser(); an.fftSize = 512;
+      src.connect(an); an.connect(ctx.destination);
+      S.audio.player = an;
+    } catch { return null; }
+  }
+  return S.audio.player;
 }
 
 async function speak(text) {
@@ -369,14 +405,21 @@ async function speak(text) {
   stopSpeaking();
   S.speaking = true; renderPresence();
   api("/api/voce", { json: { azione: "parlo" } }).catch(() => {});
-  const done = () => { S.speaking = false; renderPresence(); api("/api/voce", { json: { azione: "ho_finito" } }).catch(() => {}); };
+  let fake = null;
+  const done = () => {
+    S.speaking = false; if (S.audio?.player) S.audio.player._on = false; clearInterval(fake); S.sphere?.setLevel(0);
+    renderPresence(); api("/api/voce", { json: { azione: "ho_finito" } }).catch(() => {});
+  };
   try {
     const res = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ testo: text }) });
     if (res.status === 200) {
       const p = $("#player");
       p.src = URL.createObjectURL(await res.blob());
       p.onended = done; p.onerror = done;
-      await p.play(); return;
+      const an = playerAnalyser();
+      await p.play();
+      if (an) meter(an); else fake = setInterval(() => S.sphere?.setLevel(0.3 + Math.random() * 0.5), 120);
+      return;
     }
   } catch { /* voce del browser come riserva */ }
   if ("speechSynthesis" in window) {
@@ -385,6 +428,7 @@ async function speak(text) {
     const it = speechSynthesis.getVoices().find(v => v.lang?.startsWith("it"));
     if (it) u.voice = it;
     u.onend = done; u.onerror = done;
+    fake = setInterval(() => S.sphere?.setLevel(0.25 + Math.random() * 0.5), 120);
     speechSynthesis.speak(u);
   } else done();
 }
@@ -396,7 +440,7 @@ function stopSpeaking() {
   if (S.speaking) { S.speaking = false; renderPresence(); api("/api/voce", { json: { azione: "ho_finito" } }).catch(() => {}); }
 }
 
-const Rec = { mr: null, chunks: [], stream: null };
+const Rec = { mr: null, chunks: [], stream: null, an: null };
 
 async function startRec() {
   if (Rec.mr) return;
@@ -409,6 +453,8 @@ async function startRec() {
   Rec.mr.ondataavailable = e => e.data.size && Rec.chunks.push(e.data);
   Rec.mr.onstop = onRecStop;
   Rec.mr.start();
+  const ctx = audioCtx();
+  if (ctx) { try { Rec.an = ctx.createAnalyser(); Rec.an.fftSize = 512; ctx.createMediaStreamSource(Rec.stream).connect(Rec.an); meter(Rec.an); } catch { Rec.an = null; } }
   api("/api/voce", { json: { azione: "parlo" } }).catch(() => {});
   renderPresence(); renderListenLine();
 }
@@ -417,6 +463,7 @@ function stopRec() {
   if (!Rec.mr) return;
   Rec.mr.stop();
   Rec.stream.getTracks().forEach(t => t.stop());
+  if (Rec.an) Rec.an._on = false;
 }
 
 async function onRecStop() {
@@ -438,9 +485,20 @@ async function onRecStop() {
 async function selectBrand(slug) {
   S.brand = slug;
   S.docActive = null;
+  S.showStream = false;
   await api("/api/brand-attivo", { json: { brand: slug } }).catch(() => {});
   await loadThread();
   await refresh();
+}
+
+function renderStreamVisibility() {
+  const show = S.showStream || !!S.live[S.brand];
+  $("#core").classList.toggle("talking", show);
+  $("#stream").classList.toggle("hidden", !show);
+  $("#streamHead").classList.toggle("hidden", !show);
+  $("#streamTitle").textContent = `conversazione, ${brandName(S.brand).toLowerCase()}`;
+  $("#btnStream").textContent = show ? "Plancia" : "Conversazione";
+  if (show) { const box = $("#stream"); box.scrollTop = box.scrollHeight; }
 }
 
 async function loadThread() {
@@ -449,14 +507,15 @@ async function loadThread() {
   box.innerHTML = "";
   S.hasMsgs = data.messaggi.length > 0;
   data.messaggi.forEach(m => addMsg(m.ruolo, m.testo, m));
+  if (!data.messaggi.length) box.innerHTML = `<div class="msg sys">Nessun messaggio con ${esc(brandName(S.brand))}. Parla o scrivi qui sotto.</div>`;
   const live = S.live[S.brand];
   if (live) { live.el = addMsg("assistente", "", { live: true }); paintLive(live); }
   updateComposer();
-  box.scrollTop = box.scrollHeight;
 }
 
 function addMsg(role, text, meta = {}) {
-  if (!S.hasMsgs) { S.hasMsgs = true; if (S.st) renderCoreLabel(); }
+  S.hasMsgs = true;
+  $("#stream .msg.sys:only-child")?.remove();
   const el = document.createElement("div");
   if (role === "utente") {
     el.className = "msg me";
@@ -514,6 +573,7 @@ async function send(text, extra = {}) {
   text = (text || "").trim();
   if (!text) return;
   S.lastVia[S.brand] = extra.via || "testo";
+  S.showStream = true; renderStreamVisibility();
   try {
     await api("/api/chat", { json: { testo: text, brand: S.brand, via: extra.via || "testo", ...extra } });
     $("#input").value = ""; autosize();
@@ -524,8 +584,69 @@ function updateComposer() {
   const running = !!S.live[S.brand];
   $("#btnStop").classList.toggle("hidden", !running);
   $("#btnSend").disabled = running;
-  renderPresence(); renderListenLine();
-  if (S.st) renderCoreLabel();
+  renderPresence(); renderListenLine(); renderStreamVisibility();
+}
+
+// ------------------------------------------------------------------ reparto Rete
+const NET_TYPES = [
+  ["reparto", "Reparti"], ["skill", "Skill"], ["agente", "Agenti"], ["strumento", "Strumenti"], ["api", "API"], ["mcp", "MCP"],
+  ["voce", "Voce"], ["memoria", "Memoria"], ["brand", "Brand"], ["documento", "Documenti"],
+];
+const NET_KIND = { core: "nucleo", reparto: "reparto", skill: "skill", agente: "agente", strumento: "strumento", api: "API esterna", mcp: "server MCP", voce: "voce", memoria: "memoria", brand: "brand", documento: "documento" };
+
+async function openNetwork() {
+  $("#network").classList.remove("hidden");
+  if (!S.net) {
+    S.net = new NeoNetwork($("#netCanvas"), { onSelect: showNodeInfo });
+    S.net.hidden = S.netHidden;
+  }
+  try { S.netData = await api("/api/rete"); } catch (e) { toast(e.message, "warn"); return; }
+  S.net.setData(S.netData);
+  S.net.start();
+  const r = S.netData.riepilogo;
+  $("#netSummary").textContent = `${r.nodi} nodi, ${r.attivi} attivi, ${r.da_attivare} da attivare, ${r.collegamenti} collegamenti`;
+  const present = new Set(S.netData.nodi.map(n => n.tipo));
+  $("#netFilters").innerHTML = NET_TYPES.filter(([t]) => present.has(t)).map(([t, l]) =>
+    `<button data-t="${t}" class="${S.netHidden.has(t) ? "off" : ""}">${l} ${S.netData.nodi.filter(n => n.tipo === t).length}</button>`).join("");
+  $$("#netFilters button").forEach(b => b.onclick = () => {
+    const t = b.dataset.t;
+    S.netHidden.has(t) ? S.netHidden.delete(t) : S.netHidden.add(t);
+    b.classList.toggle("off", S.netHidden.has(t)); S.net.alpha = 0.8;
+  });
+  $("#netLegend").innerHTML = `<span><i style="background:var(--accent);box-shadow:var(--glow)"></i>nucleo, skill, agenti, brand</span>
+    <span><i style="background:#b4c8e6"></i>strumenti, API, MCP, voce</span><span><i style="background:#eceef4"></i>reparti</span>
+    <span><i style="border:1px dashed #9095a1"></i>da attivare</span><span>trascina, rotella per lo zoom, clicca un nodo</span>`;
+}
+
+function closeNetwork() { $("#network").classList.add("hidden"); S.net?.stop(); $("#netInfo").classList.add("hidden"); if (S.net) S.net.selected = null; }
+
+function showNodeInfo(n) {
+  const box = $("#netInfo");
+  if (!n) { box.classList.add("hidden"); return; }
+  const links = S.netData.archi.filter(([a, b]) => a === n.id || b === n.id).map(([a, b]) => a === n.id ? b : a)
+    .map(id => S.netData.nodi.find(x => x.id === id)).filter(Boolean);
+  const acts = [];
+  if (n.tipo === "documento" && n.percorso) acts.push(`<button class="cmd-btn small" data-open="${esc(n.percorso)}">Apri il documento</button>`);
+  if (n.tipo === "skill" && n.id.startsWith("skill:")) acts.push(`<button class="cmd-btn small" data-ask="Usa la skill ${esc(n.label)} sul brand attivo e dimmi da dove partiamo.">Usa questa skill</button>`);
+  if (n.tipo === "brand") acts.push(`<button class="cmd-btn small" data-brand="${esc(n.id.slice(6))}">Vai al brand</button>`);
+  if (n.stato === "spento") acts.push(`<button class="cmd-btn small" data-ask="Aiutami ad attivare ${esc(n.label)}: cosa serve, quanto costa e i passi da fare.">Come si attiva</button>`);
+  box.innerHTML = `<div class="kind">${esc(NET_KIND[n.tipo] || n.tipo)}</div><h3>${esc(n.label)}</h3>
+    <div class="state ${n.stato}"><i></i>${n.stato === "attivo" ? "attivo" : n.stato === "spento" ? "da attivare" : "struttura"}</div>
+    <p>${esc(n.desc || "")}</p>
+    ${n.progresso != null ? `<p>Percorso: <b>${n.progresso}%</b></p>` : ""}
+    <div class="links">Collegato a: ${links.slice(0, 14).map(l => `<b>${esc(l.label)}</b>`).join(", ") || "—"}${links.length > 14 ? ` e altri ${links.length - 14}` : ""}</div>
+    <div class="acts">${acts.join("")}</div>`;
+  box.classList.remove("hidden");
+  $$("[data-open]", box).forEach(b => b.onclick = () => { closeNetwork(); openArchive(b.dataset.open); });
+  $$("[data-ask]", box).forEach(b => b.onclick = () => { closeNetwork(); send(b.dataset.ask); });
+  $$("[data-brand]", box).forEach(b => b.onclick = () => { closeNetwork(); selectBrand(b.dataset.brand); });
+}
+
+function netFeed(text) {
+  const feed = $("#netFeed");
+  const d = document.createElement("div"); d.textContent = text;
+  feed.appendChild(d);
+  while (feed.children.length > 6) feed.firstChild.remove();
 }
 
 // ------------------------------------------------------------------ archivio documenti
@@ -666,7 +787,8 @@ function handle(e) {
     case "run_start":
       S.live[e.brand] = { runId: e.run_id, text: "", tools: [], el: null };
       if (e.via === "voce") S.lastVia[e.brand] = "voce";
-      if (e.brand === S.brand) { addMsg("utente", e.text, { via: e.via }); S.live[e.brand].el = addMsg("assistente", "", { live: true }); }
+      if (e.brand === S.brand) { S.showStream = true; addMsg("utente", e.text, { via: e.via }); S.live[e.brand].el = addMsg("assistente", "", { live: true }); }
+      S.net?.pulse(["core"]);
       updateComposer(); refreshSoon();
       break;
     case "delta": {
@@ -680,7 +802,8 @@ function handle(e) {
     }
     case "tool": {
       const l = S.live[e.brand]; if (!l) break;
-      l.tools.push({ detail: e.detail, sub: e.sub }); if (e.brand === S.brand) paintLive(l);
+      l.tools.push({ detail: e.detail, sub: e.sub }); if (e.brand === S.brand) { paintLive(l); renderListenLine(); }
+      if (S.net && e.nodes?.length) { S.net.pulse(e.nodes); netFeed(e.detail); }
       break;
     }
     case "run_end": {
@@ -698,6 +821,7 @@ function handle(e) {
       if (!e.cancelled && !e.error && S.st?.voce?.leggi_risposte && (viaVoice || S.speakAll)) speak(e.voice || e.text);
       S.lastVia[e.brand] = "testo";
       updateComposer(); refreshSoon();
+      if (!$("#network").classList.contains("hidden")) setTimeout(openNetwork, 600); // nuovi documenti nella rete
       break;
     }
     case "voice_status":
@@ -721,25 +845,30 @@ function bind() {
   $("#input").addEventListener("input", autosize);
   $("#input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!S.live[S.brand]) send($("#input").value); } });
   $("#btnStop").onclick = () => api("/api/stop", { json: { brand: S.brand } });
-  $("#btnMic").innerHTML = iris();
-  $("#btnMic").onclick = () => (Rec.mr ? stopRec() : startRec());
+  const micToggle = () => (Rec.mr ? stopRec() : startRec());
+  $("#btnMic").onclick = micToggle;
+  $("#sphere").onclick = micToggle;
+  $("#sphereHint").onclick = micToggle;
   document.addEventListener("keydown", e => { if (e.code === "Space" && e.ctrlKey && !e.repeat) { e.preventDefault(); startRec(); } });
   document.addEventListener("keyup", e => { if ((e.code === "Space" || e.key === "Control") && Rec.mr) stopRec(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeSheet(); closeArchive(); stopSpeaking(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeSheet(); closeArchive(); closeNetwork(); stopSpeaking(); } });
   $("#btnMode").onclick = async () => {
     const toAuto = S.st.cervello.modalita !== "autonomo";
     if (toAuto && !confirm("In modalità Autonoma Neo può anche eseguire programmi sul PC, per esempio il Carousel Builder. Attivarla?")) return;
     await api("/api/modalita", { json: { modalita: toAuto ? "autonomo" : "guidato" } }); refresh();
   };
-  $("#btnBrief").onclick = brief;
-  $("#btnArchive").onclick = () => openArchive();
-  $("#archiveClose").onclick = closeArchive;
-  $("#docFilter").oninput = drawDocTree;
-  $("#btnOpenFolder").onclick = async () => { const r = await api("/api/apri-cartella", { json: { brand: S.brand } }); if (!r.ok) toast(r.cartella); };
+  $("#btnStream").onclick = () => { S.showStream = !(S.showStream || S.live[S.brand]); renderStreamVisibility(); };
+  $("#btnHideStream").onclick = () => { S.showStream = false; renderStreamVisibility(); };
+  $("#btnNetwork").onclick = openNetwork;
   $("#btnNewChat").onclick = async () => {
     if (!confirm("Ricominciare la conversazione? I documenti restano: si azzera solo il filo del discorso.")) return;
     await api("/api/nuova-conversazione", { json: { brand: S.brand } }); await loadThread(); refresh();
   };
+  $("#netClose").onclick = closeNetwork;
+  $("#btnArchive").onclick = () => openArchive();
+  $("#archiveClose").onclick = closeArchive;
+  $("#docFilter").oninput = drawDocTree;
+  $("#btnOpenFolder").onclick = async () => { const r = await api("/api/apri-cartella", { json: { brand: S.brand } }); if (!r.ok) toast(r.cartella); };
   $("#btnSystem").onclick = systemSheet;
   $("#sheetClose").onclick = closeSheet;
   $("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
@@ -747,8 +876,9 @@ function bind() {
 
 (async function init() {
   S.speakAll = !!localStorage.getItem("speakAll");
+  S.sphere = new NeoSphere($("#sphere"));
   bind();
-  tickClock(); setInterval(tickClock, 15000);
+  tickClock(); setInterval(tickClock, 1000);
   await refresh();
   await loadThread();
   connectEvents();

@@ -45,6 +45,10 @@ fasi:
   nicchia: { stato: fatto, nota: "Fitness per chi lavora in ufficio" }
   ricerca: { stato: in_corso, nota: "competitor analizzati, manca linguaggio clienti" }
 ```
+Campo facoltativo `obiettivo` (il numero grande al centro della plancia), da decidere con lui:
+```yaml
+obiettivo: { etichetta: "Vendite al mese", metrica: vendite, target: 100 }   # metrica: vendite | ricavi | iscritti | reach | commenti_keyword
+```
 Stati ammessi: `da_fare`, `in_corso`, `fatto`. Aggiorna `stato.yaml` ogni volta che inizi o chiudi una fase
 (la dashboard lo legge per mostrare il percorso). Una fase è `fatto` solo quando lui ha confermato.
 

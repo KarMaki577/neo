@@ -7,55 +7,57 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23ff6a1a' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23ff6a1a'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400..700&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
   <script>try { document.documentElement.dataset.theme = localStorage.getItem("tema") || "brace"; } catch (e) {}</script>
 </head>
 <body>
   <div class="deck" id="deck">
 
-    <!-- Telemetria in alto -->
     <header class="telemetry">
-      <div class="wordmark"><span id="wmName">NEO</span><span class="ctx" id="ctx"></span></div>
+      <div class="wordmark">
+        <span class="wm" id="wmName">N.E.O.</span>
+        <span class="wm-sub" id="wmSub">centro di comando per prodotti digitali</span>
+      </div>
       <div class="signals" id="signals"></div>
-      <div class="clock"><span id="clockTime">--:--</span><span id="clockDate"></span></div>
+      <div class="clock"><span class="hh" id="clockTime">--:--</span><span class="ss" id="clockSec">00</span><span class="dd" id="clockDate"></span></div>
     </header>
 
-    <!-- Plancia -->
-    <main class="stage" id="stage">
-      <aside class="hud hud-left" id="hudLeft" aria-label="Missione"></aside>
+    <main class="stage">
+      <aside class="hud hud-left" id="hudLeft" aria-label="Parametri vitali"></aside>
 
       <section class="core" id="core">
-        <div class="reactor-wrap" id="reactorWrap">
-          <svg class="reactor" id="reactor" viewBox="0 0 260 260" aria-hidden="true"></svg>
-          <div class="core-label">
-            <h1 id="coreTitle">Neo</h1>
-            <p id="coreSub"></p>
-          </div>
+        <div class="sphere-wrap" id="sphereWrap">
+          <canvas id="sphere" aria-label="Neo"></canvas>
+          <button class="sphere-hint" id="sphereHint" title="Clicca per parlare">tocca per parlare</button>
         </div>
-        <div class="stream" id="stream" aria-live="polite"></div>
+        <div class="directive" id="directive"></div>
+        <div class="stream-head hidden" id="streamHead">
+          <span id="streamTitle">Conversazione</span>
+          <span><button class="tiny" id="btnNewChat">Nuova conversazione</button> <button class="tiny" id="btnHideStream">Torna alla plancia</button></span>
+        </div>
+        <div class="stream hidden" id="stream" aria-live="polite"></div>
       </section>
 
-      <aside class="hud hud-right" id="hudRight" aria-label="Situazione"></aside>
+      <aside class="hud hud-right" id="hudRight" aria-label="Comandi"></aside>
     </main>
 
-    <!-- Barra comandi + dock -->
     <footer class="bridge">
       <div class="listen-line" id="listenLine"></div>
       <form class="command" id="composer">
-        <button type="button" class="voice" id="btnMic" aria-label="Parla con Neo" title="Clicca per parlare, oppure tieni premuto Ctrl+Spazio"></button>
+        <button type="button" class="voice" id="btnMic" aria-label="Parla con Neo" title="Clicca per parlare, oppure tieni premuto Ctrl+Spazio"><span></span></button>
         <textarea id="input" rows="1" placeholder="Parla o scrivi a Neo" aria-label="Messaggio a Neo"></textarea>
         <button type="button" class="cmd-btn ghost hidden" id="btnStop">Ferma</button>
-        <button type="submit" class="cmd-btn" id="btnSend" aria-label="Invia">Invia</button>
+        <button type="submit" class="cmd-btn" id="btnSend">Invia</button>
       </form>
       <nav class="dock" aria-label="Dock">
         <div class="dock-group" id="dockBrands"></div>
         <span class="dock-sep"></span>
         <div class="dock-group">
-          <button class="dock-btn" id="btnArchive" title="Archivio documenti del brand">Archivio</button>
-          <button class="dock-btn" id="btnBrief" title="Piano di oggi per tutti i brand">Brief di oggi</button>
-          <button class="dock-btn mode" id="btnMode" title="Guidato: lavora sui file e cerca sul web. Autonomo: può anche eseguire programmi."></button>
-          <button class="dock-btn" id="btnNewChat" title="Ricomincia la conversazione (i documenti restano)">Nuova conversazione</button>
+          <button class="dock-btn" id="btnStream" title="Mostra la conversazione">Conversazione</button>
+          <button class="dock-btn" id="btnNetwork" title="La rete: reparti, skill, agenti, API e MCP">Rete</button>
+          <button class="dock-btn" id="btnArchive" title="Documenti del brand">Archivio</button>
+          <button class="dock-btn mode" id="btnMode"></button>
           <button class="dock-btn icon" id="btnSystem" title="Sistema e colori" aria-label="Sistema">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></svg>
           </button>
@@ -64,7 +66,22 @@
     </footer>
   </div>
 
-  <!-- Archivio documenti a schermo intero -->
+  <!-- Reparto Rete -->
+  <section class="network hidden" id="network" role="dialog" aria-modal="true" aria-label="Rete di Neo">
+    <canvas id="netCanvas"></canvas>
+    <header class="net-head">
+      <div>
+        <h2>Rete</h2>
+        <p id="netSummary"></p>
+      </div>
+      <div class="net-filters" id="netFilters"></div>
+      <button class="dock-btn icon" id="netClose" aria-label="Chiudi">✕</button>
+    </header>
+    <aside class="net-info hidden" id="netInfo"></aside>
+    <div class="net-legend" id="netLegend"></div>
+    <div class="net-feed" id="netFeed"></div>
+  </section>
+
   <section class="archive hidden" id="archive" role="dialog" aria-modal="true" aria-label="Archivio">
     <header class="archive-head">
       <h2 id="archiveTitle">Archivio</h2>
@@ -85,7 +102,9 @@
     </div>
   </div>
   <div class="toast hidden" id="toast" role="status"></div>
-  <audio id="player"></audio>
+  <audio id="player" crossorigin="anonymous"></audio>
+  <script src="/static/sphere.js"></script>
+  <script src="/static/network.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
