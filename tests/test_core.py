@@ -181,3 +181,29 @@ def test_brain_friendly_login_error(cfg):
     assert done.wait(20)
     end = [d for k, d in events if k == "run_end"][0]
     assert "login" in end["error"] and end["text"] == ""
+
+
+def test_metrics_and_overview(cfg, tmp_path):
+    from datetime import date, timedelta
+    from app.store import read_metrics
+    today = date(2026, 11, 12)
+    csv_path = tmp_path / "m.csv"
+    lines = ["data;Reach;Vendite;Ricavi"]
+    for i in range(14):
+        d = today - timedelta(days=i)
+        lines.append(f"{d.strftime('%d/%m/%Y')};1.000;{1 if i < 7 else 2};19,50")
+    csv_path.write_text("\n".join(lines), encoding="utf-8")
+    m = read_metrics(csv_path, today)
+    assert m["disponibili"] and m["righe"] == 14
+    assert m["ultimi7"]["vendite"] == 7 and m["precedenti7"]["vendite"] == 14
+    assert m["ultimi7"]["reach"] == 7000 and abs(m["ultimi7"]["ricavi"] - 136.5) < 1e-6
+    assert len(m["serie"]) == 28
+    assert read_metrics(tmp_path / "manca.csv")["disponibili"] is False
+
+    store = Store(cfg)
+    store.ensure_workspace()
+    slug = store.create_brand("Panoramica")["slug"]
+    ov = store.overview(slug)
+    assert ov["tipo"] == "brand" and ov["metriche"]["disponibili"] is False
+    hub = store.overview(HUB)
+    assert hub["tipo"] == "hub" and hub["brands"][0]["slug"] == slug

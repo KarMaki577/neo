@@ -141,7 +141,7 @@ def create_app(cfg: Config | None = None) -> Starlette:
 
         async def stream():
             try:
-                yield sse_format({"type": "hello", "nome": cfg.nome})
+                yield sse_format({"type": "hello", "nome": cfg.nome, "versione": __version__})
                 while True:
                     if await request.is_disconnected():
                         break
@@ -338,6 +338,48 @@ def create_app(cfg: Config | None = None) -> Starlette:
         state.save_prefs(ultimo_brief=date.today().isoformat())
         return JSONResponse({"run_id": run_id})
 
+    async def api_overview(request: Request):
+        brand = request.query_params.get("brand") or state.active_brand
+        try:
+            data = await asyncio.to_thread(state.store.overview, brand)
+        except ValueError as exc:
+            return _err(str(exc))
+        return JSONResponse(data)
+
+    def _git(*args: str, timeout: int = 60) -> tuple[int, str]:
+        import subprocess
+        try:
+            flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
+            p = subprocess.run(["git", "-C", str(cfg.root), *args], capture_output=True, text=True,
+                               timeout=timeout, creationflags=flags)
+            return p.returncode, (p.stdout + p.stderr).strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            return 1, str(exc)
+
+    async def api_check_update(_request: Request):
+        code, out = await asyncio.to_thread(_git, "fetch", "--quiet")
+        if code != 0:
+            return JSONResponse({"disponibile": False, "messaggio": "Non riesco a controllare GitHub: " + out[:300]})
+        code, count = await asyncio.to_thread(_git, "rev-list", "--count", "HEAD..@{u}")
+        if code != 0:
+            return JSONResponse({"disponibile": False, "messaggio": "Repository senza collegamento a GitHub."})
+        n = int(count or 0) if count.isdigit() else 0
+        _c, log = await asyncio.to_thread(_git, "log", "--format=%s", "HEAD..@{u}", "-n", "8")
+        return JSONResponse({"disponibile": n > 0, "novita": [x for x in log.splitlines() if x][:8],
+                             "messaggio": f"{n} aggiornamenti pronti" if n else "Neo è aggiornato."})
+
+    async def api_apply_update(_request: Request):
+        import os
+        import subprocess
+        script = cfg.root / "aggiorna.bat"
+        if os.name != "nt" or not script.exists():
+            return _err("Aggiornamento automatico disponibile solo su Windows: esegui aggiorna.bat", 400)
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        subprocess.Popen(["cmd", "/c", str(script), "silenzioso"], cwd=str(cfg.root), creationflags=flags,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        bus.publish("notice", level="", text="Aggiornamento in corso: Neo si riavvia tra pochi secondi.")
+        return JSONResponse({"ok": True})
+
     async def api_update_skills(_request: Request):
         updated = await asyncio.to_thread(state.store.update_skills)
         return JSONResponse({"aggiornati": updated})
@@ -379,6 +421,9 @@ def create_app(cfg: Config | None = None) -> Starlette:
         Route("/api/voce", api_voice, methods=["POST"]),
         Route("/api/brief", api_brief, methods=["POST"]),
         Route("/api/aggiorna-skill", api_update_skills, methods=["POST"]),
+        Route("/api/panoramica", api_overview),
+        Route("/api/aggiornamenti", api_check_update),
+        Route("/api/aggiorna", api_apply_update, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),
     ]
     @contextlib.asynccontextmanager

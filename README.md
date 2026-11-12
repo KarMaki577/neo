@@ -20,6 +20,9 @@ Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude C
 - **Tutto su file**: ogni brand ha la sua cartella in `workspace/brands/<nome>/` con ricerca, prodotto,
   offerta, funnel, contenuti del giorno, metriche, decisioni. Niente si perde.
 - **Brief del giorno**: priorità, task e contenuti da fare per tutti i brand.
+- **Panoramica** (la dashboard): per ogni brand vedi dove sei nel percorso, i numeri degli ultimi 7 giorni
+  (vendite, ricavi, iscritti, commenti keyword, reach, letti da `09-crescita/metriche.csv`), i contenuti di oggi,
+  le decisioni e i documenti recenti. Nell'Hub vedi tutti i brand insieme.
 - **Task** per ogni brand (anche quelli che deve fare lui, aggiunti in automatico).
 - **Due modalità**: *Guidato* (lavora sui file e cerca sul web, ma non esegue comandi) e *Autonomo* (può
   anche lanciare programmi, es. il Carousel Builder). Se in Guidato gli serve un comando, ti chiede l'ok con un pulsante.
@@ -29,7 +32,9 @@ Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude C
 ## Avvio rapido
 1. `installa.bat` (una volta sola) — vedi [INSTALLA.md](INSTALLA.md)
 2. `avvia-silenzioso.vbs` (oppure `avvia.bat` per vedere i messaggi) → si apre la dashboard su http://127.0.0.1:8765
-3. `ferma.bat` per spegnerlo · `avvio-automatico.bat` per farlo partire con Windows
+3. `ferma.bat` per spegnerlo, `avvio-automatico.bat` per farlo partire con Windows
+4. Aggiornamenti: ⚙ Sistema → "Cerca aggiornamenti" scarica da GitHub le novità e riavvia Neo da solo
+   (oppure doppio clic su `aggiorna.bat`).
 
 ## Struttura
 ```

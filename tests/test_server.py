@@ -46,3 +46,10 @@ def test_chat_roundtrip(client):
     assert hist[-1]["ruolo"] == "assistente"
     assert hist[-1]["voce"]
     assert client.post("/api/chat", json={"testo": ""}).status_code == 400
+
+
+def test_overview_endpoint(client):
+    assert client.get("/api/panoramica", params={"brand": "hub"}).json()["tipo"] == "hub"
+    b = client.post("/api/brand", json={"nome": "Dash"}).json()
+    ov = client.get("/api/panoramica", params={"brand": b["slug"]}).json()
+    assert ov["tipo"] == "brand" and ov["brand"]["slug"] == b["slug"]

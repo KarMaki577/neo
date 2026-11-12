@@ -1,6 +1,7 @@
 """Workspace, brand, task, cronologia chat e sessioni: tutto su file di testo, niente database."""
 from __future__ import annotations
 
+import csv
 import json
 import re
 import shutil
@@ -8,7 +9,7 @@ import threading
 import time
 import unicodedata
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -259,6 +260,38 @@ class Store:
                 sessions.pop(slug, None)
             _write_json(self.data / "sessioni.json", sessions)
 
+    def overview(self, slug: str) -> dict:
+        """Dati per la vista Panoramica: un brand oppure (slug=hub) tutti i brand."""
+        today = date.today().isoformat()
+        if slug == HUB:
+            brands = self.list_brands()
+            for b in brands:
+                tasks = self.list_tasks(b["slug"])
+                b["task_aperti"] = sum(1 for t in tasks if not t.get("fatto"))
+                b["contenuti_oggi"] = (self.brand_dir(b["slug"]) / "07-contenuti" / today).is_dir()
+            brief = self.ws / "hub" / "brief" / f"{today}.md"
+            return {
+                "tipo": "hub",
+                "brands": brands,
+                "task": [t for t in self.all_tasks() if not t.get("fatto")][:12],
+                "brief_oggi": brief.read_text(encoding="utf-8", errors="replace") if brief.exists() else "",
+            }
+        d = self.brand_dir(slug)
+        info = self.brand_info(slug)
+        files = sorted(self.list_files(slug), key=lambda f: f["modificato"], reverse=True)
+        today_dir = d / "07-contenuti" / today
+        contenuti = sorted(p.name for p in today_dir.iterdir() if p.is_file()) if today_dir.is_dir() else []
+        return {
+            "tipo": "brand",
+            "brand": info,
+            "task": self.list_tasks(slug),
+            "metriche": read_metrics(d / "09-crescita" / "metriche.csv"),
+            "decisioni": read_decisions(d / "decisioni.md"),
+            "recenti": [f for f in files if f["nome"] not in ("stato.yaml", "task.json")][:6],
+            "contenuti_oggi": contenuti,
+            "oggi": today,
+        }
+
     # ------------------------------------------------------------------ file
     def safe_path(self, rel: str) -> Path:
         """Risolve un percorso relativo al workspace impedendo di uscirne."""
@@ -286,3 +319,116 @@ class Store:
                     "modificato": p.stat().st_mtime,
                 })
         return out
+
+
+# ------------------------------------------------------------------ panoramica
+METRICHE = {
+    "reach": ("reach", "copertura", "account raggiunti"),
+    "views": ("views", "visualizzazioni", "riproduzioni"),
+    "commenti_keyword": ("commenti keyword", "commenti_keyword", "keyword"),
+    "follow": ("follow", "nuovi follower", "follower"),
+    "iscritti": ("iscritti", "lead", "email"),
+    "vendite": ("vendite", "ordini"),
+    "ricavi": ("ricavi", "fatturato", "incasso"),
+}
+
+
+def _num(value: str) -> float | None:
+    value = (value or "").strip().replace("€", "").replace(" ", "")
+    if not value:
+        return None
+    if "," in value and "." in value:
+        value = value.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", value):   # 1.000 = mille (formato italiano)
+        value = value.replace(".", "")
+    else:
+        value = value.replace(",", ".")
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _parse_date(value: str) -> date | None:
+    value = (value or "").strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def read_metrics(path: Path, today: date | None = None) -> dict:
+    """Legge 09-crescita/metriche.csv (separatore , o ;) e restituisce totali ultimi 7 giorni, settimana prima e
+    serie giornaliera degli ultimi 28 giorni. Colonne riconosciute anche con nomi diversi (vedi METRICHE)."""
+    today = today or date.today()
+    empty = {"disponibili": False, "ultimi7": {}, "precedenti7": {}, "serie": [], "righe": 0}
+    if not path.exists():
+        return empty
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    if not text.strip():
+        return empty
+    dialect = csv.excel
+    try:
+        dialect = csv.Sniffer().sniff(text.splitlines()[0], delimiters=",;\t")
+    except csv.Error:
+        pass
+    reader = csv.DictReader(text.splitlines(), dialect=dialect)
+    cols: dict[str, str] = {}
+    date_col = None
+    for name in reader.fieldnames or []:
+        low = (name or "").strip().lower()
+        if low in ("data", "date", "giorno"):
+            date_col = name
+        for key, aliases in METRICHE.items():
+            if low in aliases and key not in cols:
+                cols[key] = name
+    if not date_col or not cols:
+        return empty
+    per_day: dict[date, dict[str, float]] = {}
+    rows = 0
+    for row in reader:
+        d = _parse_date(row.get(date_col, ""))
+        if not d:
+            continue
+        rows += 1
+        bucket = per_day.setdefault(d, {})
+        for key, col in cols.items():
+            n = _num(row.get(col, ""))
+            if n is not None:
+                bucket[key] = bucket.get(key, 0) + n
+
+    def total(start: date, end: date) -> dict:
+        out: dict[str, float] = {}
+        for d, vals in per_day.items():
+            if start <= d <= end:
+                for k, v in vals.items():
+                    out[k] = out.get(k, 0) + v
+        return out
+
+    serie = []
+    for i in range(27, -1, -1):
+        d = today - timedelta(days=i)
+        serie.append({"data": d.isoformat(), **per_day.get(d, {})})
+    return {
+        "disponibili": True,
+        "colonne": list(cols.keys()),
+        "ultimi7": total(today - timedelta(days=6), today),
+        "precedenti7": total(today - timedelta(days=13), today - timedelta(days=7)),
+        "serie": serie,
+        "righe": rows,
+    }
+
+
+def read_decisions(path: Path, limit: int = 5) -> list[dict]:
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 2 and cells[0] and not cells[0].startswith("-") and cells[0].lower() != "data":
+            out.append({"data": cells[0], "decisione": cells[1], "perche": cells[2] if len(cells) > 2 else ""})
+    return out[-limit:][::-1]
+
+
