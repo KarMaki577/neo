@@ -614,9 +614,10 @@ def create_app(cfg: Config | None = None) -> Starlette:
             return _err("L'installazione si avvia solo su Windows: esegui installa-plugin-claude.bat", 400)
         # "start" la rende indipendente: se Neo si riavvia (aggiornamento) la finestra dell'installazione resta aperta
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-        subprocess.Popen(f'cmd /c start "Plugin di Claude Code per Neo" "{script}"', cwd=str(cfg.root),
+        subprocess.Popen(f'cmd /c start "Plugin di Claude Code per Neo" "{script}" -Automatico', cwd=str(cfg.root),
                          creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return JSONResponse({"ok": True, "messaggio": "Si è aperta la finestra dell'installazione: segui le domande. "
+        return JSONResponse({"ok": True, "messaggio": "Si è aperta la finestra dell'installazione: fa tutto da sola "
+                                                      "(se Windows chiede il permesso di amministratore, clicca Sì). "
                                                       "Alla fine riapri questa scheda per vedere la verifica."})
 
     # ------------------------------------------------------------- Strix
@@ -659,6 +660,8 @@ def create_app(cfg: Config | None = None) -> Starlette:
             if chiave:
                 key_name = STRIX_FONTI[saved["fonte"]]["chiave"]
                 await asyncio.to_thread(estensioni.env_write, cfg.root / ".env", key_name, chiave)
+                if key_name == "FREELLMAPI_API_KEY":  # serve anche al server MCP di FreeLLMAPI in Claude Code
+                    await asyncio.to_thread(estensioni.set_user_env, key_name, chiave)
         except ValueError as exc:
             return _err(str(exc))
         return JSONResponse(await asyncio.to_thread(state.strix.snapshot, _brand_of(body.get("brand"))))

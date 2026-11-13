@@ -179,3 +179,19 @@ def env_write(path: Path, key: str, value: str) -> None:
     if not done:
         lines.append(f"{key}={value}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def set_user_env(key: str, value: str) -> bool:
+    """Imposta una variabile d'ambiente dell'utente Windows (la vedono i nuovi programmi, Claude Code compreso)."""
+    if not _KEY_RE.match(key):
+        raise ValueError("Nome variabile non valido")
+    os.environ[key] = value
+    if os.name != "nt":
+        return False
+    import subprocess
+    try:
+        r = subprocess.run(["setx", key, value], capture_output=True, timeout=20,
+                           creationflags=subprocess.CREATE_NO_WINDOW)  # type: ignore[attr-defined]
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False

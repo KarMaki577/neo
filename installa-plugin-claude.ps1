@@ -3,8 +3,9 @@
 #  Si avvia con installa-plugin-claude.bat (o dal pulsante in Neo: Sistema -> Estensioni).
 #  Si puo' rilanciare quando vuoi: aggiorna quello che c'e' gia' e installa quello che manca.
 #  Con -SoloVerifica controlla soltanto, senza installare niente.
+#  Con -Automatico risponde Si a tutto e salta le chiavi (si mettono in Neo: pulsante Strix -> Modello).
 # ============================================================
-param([switch]$SoloVerifica)
+param([switch]$SoloVerifica, [switch]$Automatico)
 
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -20,6 +21,7 @@ function Ok($t) { Write-Host "[ok] $t" -ForegroundColor Green }
 function Ko($t) { Write-Host "[!!] $t" -ForegroundColor Yellow }
 function Info($t) { Write-Host "[..] $t" }
 function Chiedi($domanda) {
+  if ($Automatico) { Write-Host "$domanda -> si (automatico)"; return $true }
   $r = Read-Host "$domanda [S/n]"
   return ($r -eq '' -or $r -match '^[sSyY]')
 }
@@ -161,6 +163,8 @@ if (-not $SoloVerifica) {
     & npx -y claude-mem@latest install 2>&1 | ForEach-Object { "    $_" }
   } else { Info 'claude-mem: lo configuri quando vuoi con  npx claude-mem install' }
 
+  if ($Automatico) { Info 'Chiavi FreeLLMAPI e OmniRoute: si inseriscono in Neo (pulsante Strix -> Modello che usa Strix)' }
+  else {
   Write-Host ''
   Write-Host 'FreeLLMAPI: la chiave API unificata (freellmapi-...) si copia nell''app: Chiavi -> Chiave API unificata -> Copia'
   $k = Read-Host 'Incollala qui (Invio per saltare)'
@@ -171,6 +175,7 @@ if (-not $SoloVerifica) {
   Write-Host 'OmniRoute: la chiave API si crea nella sua dashboard (http://localhost:20128, sezione API Keys)'
   $k = Read-Host 'Incollala qui (Invio per saltare)'
   if ($k.Trim()) { Scrivi-Env 'OMNIROUTE_API_KEY' $k.Trim(); Ok 'Chiave OmniRoute salvata nel .env di Neo' }
+  }
 }
 
 # ------------------------------------------------------------ 4. verifica
