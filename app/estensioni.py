@@ -78,7 +78,8 @@ def find_cli(name: str) -> str | None:
         return found
     home = Path.home()
     for cand in (home / ".local" / "bin" / f"{name}.exe", home / ".local" / "bin" / name,
-                 home / "AppData" / "Roaming" / "npm" / f"{name}.cmd", home / "pipx" / "venvs" / name / "Scripts" / f"{name}.exe"):
+                 home / "AppData" / "Roaming" / "npm" / f"{name}.cmd", home / "pipx" / "venvs" / name / "Scripts" / f"{name}.exe",
+                 Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Docker" / "Docker" / "resources" / "bin" / f"{name}.exe"):
         if cand.exists():
             return str(cand)
     return None
