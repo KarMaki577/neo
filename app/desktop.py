@@ -8,6 +8,7 @@ import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+ICON = "neo-drago.ico"  # cambiando nome all'icona, i collegamenti esistenti si aggiornano da soli
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 
 
@@ -44,19 +45,21 @@ def _ps_quote(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
-def create_shortcuts(root: Path = ROOT) -> list[str]:
-    """Crea 'Neo' sul desktop e nel menu Start. Torna i percorsi creati."""
+def create_shortcuts(root: Path = ROOT, only_existing: bool = False) -> list[str]:
+    """Crea 'Neo' sul desktop e nel menu Start (o aggiorna solo quelli che ci sono già). Torna i percorsi."""
     if os.name != "nt":
         return []
     target = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wscript.exe")
     vbs = root / "avvia-silenzioso.vbs"
-    icon = root / "web" / "neo.ico"
+    icon = root / "web" / ICON
     script = f"""
 $sh = New-Object -ComObject WScript.Shell
+$only = {'$true' if only_existing else '$false'}
 $out = @()
 foreach ($dir in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'))) {{
   if (-not (Test-Path $dir)) {{ continue }}
   $p = Join-Path $dir 'Neo.lnk'
+  if ($only -and -not (Test-Path $p)) {{ continue }}
   $s = $sh.CreateShortcut($p)
   $s.TargetPath = {_ps_quote(target)}
   $s.Arguments = '"' + {_ps_quote(str(vbs))} + '"'
@@ -74,13 +77,23 @@ $out -join '|'
 
 
 def ensure_shortcuts_once(data_dir: Path, root: Path = ROOT) -> None:
-    """Alla prima accensione crea l'icona. Una volta sola: se la cancelli non torna."""
+    """Prima accensione: crea l'icona (una volta sola: se la cancelli non torna).
+    Se l'icona del programma cambia, aggiorna i collegamenti che esistono già."""
     flag = data_dir / "collegamento.ok"
-    if os.name != "nt" or flag.exists():
+    if os.name != "nt":
         return
     try:
-        if create_shortcuts(root):
+        if not flag.exists():
+            done = create_shortcuts(root)
+        elif flag.read_text(encoding="utf-8").strip() != ICON:
+            create_shortcuts(root, only_existing=True)
+            done = True
+        else:
+            return
+        if done:
             flag.parent.mkdir(parents=True, exist_ok=True)
-            flag.write_text("ok", encoding="utf-8")
+            flag.write_text(ICON, encoding="utf-8")
+            # chiede a Windows di ridisegnare le icone
+            subprocess.run(["ie4uinit.exe", "-show"], capture_output=True, timeout=15, creationflags=NO_WINDOW)
     except Exception as exc:  # noqa: BLE001 - l'icona è una comodità, Neo parte comunque
         print(f"Icona sul desktop non creata: {exc}")
