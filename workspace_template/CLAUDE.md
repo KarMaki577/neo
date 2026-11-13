@@ -56,6 +56,16 @@ Stati ammessi: `da_fare`, `in_corso`, `fatto`. Aggiorna `stato.yaml` ogni volta 
 Quando emergono cose da fare (soprattutto quelle che deve fare **lui**: creare l'account, pagare un tool,
 registrare un video), aggiungile a `task.json` del brand. Mantieni il formato JSON valido.
 
+### Numeri e Cruscotto
+Il Cruscotto di Neo legge `09-crescita/metriche.csv` (una riga per giorno) e `09-crescita/contenuti.csv`
+(una riga per contenuto) e si aggiorna da solo quando li salvi: i formati esatti sono nella skill `crescita`.
+I file che lui trascina nella dashboard arrivano in `09-crescita/inbox/`.
+
+### Lavori automatici (routine)
+Alcuni lavori partono da soli a orari fissi (brief del mattino, contenuti del giorno, report del lunedì) o
+quando arrivano file nell'inbox. In quei casi lui non è davanti allo schermo: non fare domande, scegli la
+lettura più ragionevole, salva tutto su file, segnala in `task.json` ciò che richiede una sua decisione.
+
 ## Il percorso di ogni brand (una skill per fase)
 | # | Fase | Skill | Output principale |
 |---|------|-------|-------------------|

@@ -55,9 +55,12 @@
         <span class="dock-sep"></span>
         <div class="dock-group">
           <button class="dock-btn" id="btnStream" title="Mostra la conversazione">Conversazione</button>
-          <button class="dock-btn" id="btnNetwork" title="La rete: reparti, skill, agenti, API e MCP">Rete</button>
+          <button class="dock-btn" id="btnDash" title="Cruscotto: tutti i numeri, sempre in diretta (Alt+2)">Cruscotto</button>
+          <button class="dock-btn" id="btnNetwork" title="La rete: reparti, skill, agenti, API e MCP (Alt+3)">Rete</button>
+          <button class="dock-btn" id="btnRoutines" title="Routine: quello che Neo fa da solo a orari fissi (Alt+5)">Routine</button>
           <button class="dock-btn" id="btnArchive" title="Documenti del brand">Archivio</button>
           <button class="dock-btn mode" id="btnMode"></button>
+          <button class="dock-btn kbd" id="btnPalette" title="Tutti i comandi (Ctrl+K)">Ctrl K</button>
           <button class="dock-btn icon" id="btnSystem" title="Sistema e colori" aria-label="Sistema">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></svg>
           </button>
@@ -65,6 +68,40 @@
       </nav>
     </footer>
   </div>
+
+  <!-- Cruscotto -->
+  <section class="dash hidden" id="dash" role="dialog" aria-modal="true" aria-label="Cruscotto">
+    <header class="dash-head">
+      <div class="dash-title"><h2 id="dashTitle">Cruscotto</h2><p id="dashSub"></p></div>
+      <div class="seg" id="dashScope"></div>
+      <div class="seg" id="dashPeriod"></div>
+      <button class="cmd-btn small" id="dashAdd">Registra i numeri</button>
+      <button class="dock-btn icon" id="dashClose" aria-label="Chiudi">✕</button>
+    </header>
+    <div class="dash-body" id="dashBody"></div>
+  </section>
+
+  <!-- Routine -->
+  <section class="dash hidden" id="routines" role="dialog" aria-modal="true" aria-label="Routine">
+    <header class="dash-head">
+      <div class="dash-title"><h2>Routine</h2><p id="routSub">Quello che Neo fa da solo, agli orari che scegli tu.</p></div>
+      <span style="flex:1"></span>
+      <button class="cmd-btn small" id="routNew">Nuova routine</button>
+      <button class="dock-btn icon" id="routClose" aria-label="Chiudi">✕</button>
+    </header>
+    <div class="dash-body"><div class="rout-grid" id="routGrid"></div></div>
+  </section>
+
+  <!-- Tutti i comandi -->
+  <div class="palette hidden" id="palette" role="dialog" aria-modal="true" aria-label="Comandi">
+    <div class="pal-card">
+      <input id="palInput" placeholder="Cerca un comando, un brand, una skill… oppure scrivi a Neo" aria-label="Cerca un comando" autocomplete="off">
+      <ul id="palList"></ul>
+      <div class="pal-foot">Invio per eseguire, frecce per scegliere, Esc per chiudere</div>
+    </div>
+  </div>
+  <div class="drop-veil hidden" id="dropVeil"><div><b>Rilascia qui</b><span>Neo legge il file e aggiorna i numeri del brand</span></div></div>
+  <div class="boot" id="boot"><div class="boot-in"><b>N.E.O.</b><ul id="bootLines"></ul></div></div>
 
   <!-- Reparto Rete -->
   <section class="network hidden" id="network" role="dialog" aria-modal="true" aria-label="Rete di Neo">
@@ -105,6 +142,8 @@
   <audio id="player" crossorigin="anonymous"></audio>
   <script src="/static/sphere.js"></script>
   <script src="/static/network.js"></script>
+  <script src="/static/dashboard.js"></script>
+  <script src="/static/extra.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

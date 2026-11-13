@@ -14,6 +14,7 @@ const NET_STYLE = {
   mcp:       { r: 5.5, label: false },
   voce:      { r: 5,  label: false },
   memoria:   { r: 5.5, label: false },
+  routine:   { r: 5,  label: false },
   documento: { r: 2.6, label: false },
 };
 const SPRING = { core: 150, reparto: 95, brand: 70, documento: 34 };

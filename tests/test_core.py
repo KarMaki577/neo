@@ -222,3 +222,154 @@ def test_network(cfg):
     assert tool_node("WebSearch", {"query": "x"}) == ["tool:web"]
     assert "brand:abc" in tool_node("Write", {"file_path": "C:/neo/workspace/brands/abc/01-nicchia/x.md"})
     assert "skill:nicchia" in tool_node("Skill", {"skill": "nicchia"})
+
+
+def test_upsert_metrics_and_dashboard(cfg, tmp_path):
+    from datetime import date, timedelta
+    from app.dashboard import build_dashboard, read_contents, upsert_metrics
+    from app.store import read_metrics
+    today = date.today()
+    store = Store(cfg)
+    store.ensure_workspace()
+
+    # nessun brand: il cruscotto esiste comunque, con tutti i riquadri in attesa
+    empty = build_dashboard(store, HUB)
+    assert len(empty["kpi"]) == 6 and all(not k["disponibile"] and k["valore7"] is None for k in empty["kpi"])
+    assert empty["mancanti"][0]["id"] == "brand" and len(empty["calendario"]) >= 35
+
+    slug = store.create_brand("Numeri")["slug"]
+    d = build_dashboard(store, slug)
+    assert d["ha_numeri"] is False and any(m["id"] == "numeri" for m in d["mancanti"])
+    assert [f["valore7"] for f in d["funnel"]] == [None, None, None, None]
+
+    path = store.brand_dir(slug) / "09-crescita" / "metriche.csv"
+    upsert_metrics(path, today, {"vendite": 3, "ricavi": "57,00", "reach": "1.200"})
+    upsert_metrics(path, today - timedelta(days=1), {"vendite": 1, "reach": 800, "iscritti": 10})
+    upsert_metrics(path, today, {"vendite": 4})          # stesso giorno: aggiorna, non duplica
+    m = read_metrics(path, today)
+    assert m["righe"] == 2 and m["ultimi7"]["vendite"] == 5 and m["ultimi7"]["reach"] == 2000 and m["ultimi7"]["ricavi"] == 57
+    with pytest.raises(ValueError):
+        upsert_metrics(path, today, {"vendite": "abc"})
+    with pytest.raises(ValueError):
+        upsert_metrics(path, today, {})
+
+    d = build_dashboard(store, slug)
+    kpi = {k["id"]: k for k in d["kpi"]}
+    assert kpi["vendite"]["valore7"] == 5 and kpi["vendite"]["disponibile"] and len(kpi["vendite"]["serie"]) == 28
+    assert kpi["follow"]["disponibile"] is False and kpi["follow"]["valore7"] is None
+    assert d["funnel"][0]["valore7"] == 2000 and d["funnel"][3]["valore7"] == 5
+    assert d["calendario"][-1]["numeri"] is True
+    assert build_dashboard(store, HUB)["confronto"][0]["vendite7"] == 5
+
+    # un CSV scritto "a mano" con intestazioni diverse e più righe per giorno viene normalizzato
+    legacy = tmp_path / "legacy.csv"
+    legacy.write_text("Data;Formato;Reach;Vendite\n%s;reel;100;1\n%s;carosello;200;2\n" % (today.strftime("%d/%m/%Y"), today.strftime("%d/%m/%Y")), encoding="utf-8")
+    upsert_metrics(legacy, today, {"vendite": 9})
+    lm = read_metrics(legacy, today)
+    assert lm["ultimi7"]["vendite"] == 9 and lm["ultimi7"]["reach"] == 300
+
+    cont = store.brand_dir(slug) / "09-crescita" / "contenuti.csv"
+    cont.write_text("data,formato,hook,reach,commenti_keyword,vendite\n2026-11-10,reel,Schiena a pezzi?,5000,40,3\n2026-11-11,carosello,5 esercizi,2000,10,0\n", encoding="utf-8")
+    top = read_contents(cont)
+    assert top[0]["titolo"] == "Schiena a pezzi?" and top[0]["vendite"] == 3
+
+    assert store.set_goal(slug, "Vendite a settimana", "vendite", "30") == {"etichetta": "Vendite a settimana", "metrica": "vendite", "target": 30}
+    assert store.brand_info(slug)["obiettivo"]["target"] == 30
+    assert store.set_goal(slug, "", "vendite", "") is None
+
+
+def test_routines_schedule(cfg):
+    from datetime import datetime
+    from app.routines import Routines, is_due, next_run
+    r = {"attiva": True, "orario": "09:00", "giorni": [0, 1, 2, 3, 4], "ultima": None}
+    mon = datetime(2026, 11, 9, 9, 5)       # lunedì
+    assert is_due(r, mon) and not is_due(r, datetime(2026, 11, 9, 8, 59))
+    assert not is_due({**r, "ultima": "2026-11-09"}, mon)
+    assert not is_due(r, datetime(2026, 11, 14, 10, 0))                 # sabato
+    assert not is_due({**r, "attiva": False}, mon)
+    assert next_run({**r, "ultima": "2026-11-13"}, datetime(2026, 11, 13, 12, 0)) == datetime(2026, 11, 16, 9, 0)
+    assert next_run(r, datetime(2026, 11, 9, 7, 0)) == datetime(2026, 11, 9, 9, 0)
+
+    store = Store(cfg)
+    store.ensure_workspace()
+    events = []
+
+    class FakeBrain:
+        ready = True
+        started = []
+        def busy_brands(self): return []
+        def start(self, brand, text, **kw):
+            self.started.append((brand, text, kw.get("via")))
+            kw["on_done"]({"error": None, "cancelled": False})
+
+    brain = FakeBrain()
+    rt = Routines(cfg, store, brain, lambda k, **d: events.append(k))
+    assert {x["id"] for x in rt.list()} >= {"brief", "contenuti", "report", "numeri", "backup"}
+    assert all(not x["attiva"] for x in rt.list())                      # tutte spente finché non le accendi tu
+    slug = store.create_brand("Routine")["slug"]
+    assert rt.targets("brand_operativi") == [] and rt.targets("tutti") == [slug] and rt.targets("hub") == [HUB]
+
+    rt.update("brief", {"attiva": True, "orario": "00:00"})
+    assert rt.get("brief")["ultima"] is not None                         # accesa dopo l'orario: parte da domani
+    rt.get("brief")["ultima"] = None
+    assert rt.check_due(datetime.now()) == ["brief"]
+    assert rt.run_next() is True and brain.started[0][0] == HUB and brain.started[0][2] == "routine"
+    assert rt.get("brief")["esito"].endswith("Fatto.")
+    assert rt.check_due(datetime.now()) == []                            # una volta al giorno
+
+    rt.enqueue({"tipo": "promemoria", "brand": slug, "testo": "Registra i numeri", "nome": "x"})
+    rt.enqueue({"tipo": "promemoria", "brand": slug, "testo": "Registra i numeri", "nome": "x"})
+    rt.run_next(); rt.run_next()
+    assert len(store.list_tasks(slug)) == 1                               # niente doppioni
+
+    custom = rt.create({"nome": "Idee", "prompt": "Dammi 3 idee", "orario": "7:5", "giorni": [5, 6], "bersaglio": "hub"})
+    assert custom["orario"] == "07:05" and rt.delete(custom["id"])
+    with pytest.raises(ValueError):
+        rt.create({"nome": "Vuota", "prompt": " "})
+    with pytest.raises(ValueError):
+        rt.update("brief", {"orario": "25:00"})
+    assert Routines(cfg, store, brain, lambda *a, **k: None).get("brief")["attiva"] is True   # stato salvato su file
+
+
+def test_skill_sync_and_watcher(cfg):
+    from app.watcher import Watcher
+    store = Store(cfg)
+    store.ensure_workspace()
+    skill = store.ws / ".claude" / "skills" / "nicchia" / "SKILL.md"
+    tpl = cfg.template_dir / ".claude" / "skills" / "nicchia" / "SKILL.md"
+    # il modello cambia con un aggiornamento: il workspace segue da solo
+    tpl.write_text(tpl.read_text(encoding="utf-8") + "\nNUOVA RIGA\n", encoding="utf-8")
+    assert ".claude/skills/nicchia/SKILL.md" in store.sync_skills()
+    assert "NUOVA RIGA" in skill.read_text(encoding="utf-8")
+    # una tua modifica resta finché il modello non cambia di nuovo, e allora viene salvata una copia
+    skill.write_text("versione mia", encoding="utf-8")
+    assert store.sync_skills() == []
+    tpl.write_text(tpl.read_text(encoding="utf-8") + "ALTRA\n", encoding="utf-8")
+    assert store.sync_skills() and list((cfg.data_dir / "backup-skill").rglob("SKILL.md"))
+
+    seen = []
+    w = Watcher(store.ws, lambda kind, **d: seen.append(kind))
+    assert w.check() is False
+    (store.ws / "hub" / "nota.md").write_text("ciao", encoding="utf-8")
+    assert w.check() is True and seen == ["data_changed"]
+
+
+def test_activity(cfg):
+    from app.activity import Activity
+    act = Activity(cfg.data_dir)
+    act.record(brand="hub", via="testo", testo="ciao", durata_s=30, file=["a.md"], errore="")
+    act.record(brand="x", via="routine", testo="brief", durata_s=90, file=[], errore="boom")
+    s = act.summary()
+    assert s["esecuzioni_oggi"] == 2 and s["minuti_oggi"] == 2.0 and s["errori_oggi"] == 1
+    assert [r["brand"] for r in act.recent(5)] == ["x", "hub"] and len(act.recent(5, "hub")) == 1
+
+
+def test_update_skills_keeps_backup(cfg):
+    store = Store(cfg)
+    store.ensure_workspace()
+    (store.ws / "CLAUDE.md").write_text("manuale personalizzato", encoding="utf-8")
+    store.update_skills(backup_tag="0.4.0")
+    saved = store.data / "skill-precedenti" / "0.4.0"
+    assert (saved / "CLAUDE.md").read_text(encoding="utf-8") == "manuale personalizzato"
+    assert (saved / ".claude" / "skills" / "nicchia" / "SKILL.md").exists()
+    assert "Manuale operativo" in (store.ws / "CLAUDE.md").read_text(encoding="utf-8")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import re
 import shutil
@@ -62,7 +63,7 @@ class Store:
             if not self.ws.exists():
                 shutil.copytree(tpl, self.ws)
             else:
-                # aggiunge eventuali file nuovi del modello (es. skill aggiornate) senza toccare quelli esistenti
+                # aggiunge eventuali file nuovi del modello senza toccare quelli esistenti
                 for src in tpl.rglob("*"):
                     rel = src.relative_to(tpl)
                     dst = self.ws / rel
@@ -71,16 +72,65 @@ class Store:
                     elif not dst.exists():
                         dst.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(src, dst)
+            self.sync_skills()
             (self.ws / "brands").mkdir(exist_ok=True)
             hub_tasks = self.ws / "hub" / "task.json"
             if not hub_tasks.exists():
                 _write_json(hub_tasks, [])
 
-    def update_skills(self) -> list[str]:
-        """Aggiorna le skill e il manuale dal modello (sovrascrive SOLO .claude/skills e CLAUDE.md)."""
+    def _skill_files(self) -> list[Path]:
+        tpl = self.cfg.template_dir
+        return [Path("CLAUDE.md")] + sorted(p.relative_to(tpl) for p in (tpl / ".claude").rglob("*") if p.is_file())
+
+    def sync_skills(self) -> list[str]:
+        """Dopo un aggiornamento del programma porta nel workspace le skill e il manuale nuovi, da solo.
+        Un file che hai modificato tu non viene perso: prima di sostituirlo ne salva una copia in data/backup-skill/."""
+        tpl = self.cfg.template_dir
+        manifest_path = self.data / "skill-manifest.json"
+        manifest = _read_json(manifest_path, {})
+        digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()  # noqa: E731
+        updated, new_manifest = [], {}
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        for rel in self._skill_files():
+            src, dst, key = tpl / rel, self.ws / rel, rel.as_posix()
+            src_hash = digest(src)
+            new_manifest[key] = src_hash
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                continue
+            dst_hash = digest(dst)
+            if dst_hash == src_hash:
+                continue
+            if manifest.get(key) == src_hash:
+                continue  # il modello non è cambiato: la differenza è una tua modifica, resta com'è
+            if manifest.get(key) != dst_hash:
+                backup = self.data / "backup-skill" / stamp / rel   # modificato da te (o stato sconosciuto): copia di sicurezza
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dst, backup)
+            shutil.copy2(src, dst)
+            updated.append(key)
+        _write_json(manifest_path, new_manifest)
+        return updated
+
+    def update_skills(self, backup_tag: str | None = None) -> list[str]:
+        """Aggiorna le skill e il manuale dal modello (sovrascrive SOLO .claude/skills e CLAUDE.md).
+        Con backup_tag salva prima le versioni attuali in data/skill-precedenti/<tag>/, così niente va perso."""
         updated = []
         with _lock:
             tpl = self.cfg.template_dir
+            if backup_tag:
+                dest = self.data / "skill-precedenti" / re.sub(r"[^A-Za-z0-9._-]+", "-", backup_tag)
+                for rel in [Path("CLAUDE.md"), Path(".claude")]:
+                    src = self.ws / rel
+                    try:
+                        if src.is_dir():
+                            shutil.copytree(src, dest / rel, dirs_exist_ok=True)
+                        elif src.is_file():
+                            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(src, dest / rel)
+                    except OSError:
+                        pass
             for rel in [Path("CLAUDE.md")] + [p.relative_to(tpl) for p in (tpl / ".claude").rglob("*") if p.is_file()]:
                 src, dst = tpl / rel, self.ws / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -135,6 +185,32 @@ class Store:
                 return yaml.safe_load(fh) or {}
         except (FileNotFoundError, yaml.YAMLError):
             return {}
+
+    def set_goal(self, slug: str, etichetta: str, metrica: str, target: Any) -> dict | None:
+        """Imposta (o toglie, con target vuoto) l'obiettivo principale del brand in stato.yaml."""
+        if slug == HUB:
+            raise ValueError("L'obiettivo si imposta su un brand")
+        path = self.brand_dir(slug) / "stato.yaml"
+        with _lock:
+            stato = self.read_stato(slug)
+            if not stato:
+                raise ValueError("Brand non trovato")
+            if target in (None, "", 0, "0"):
+                stato.pop("obiettivo", None)
+                goal = None
+            else:
+                if metrica not in METRICHE:
+                    raise ValueError("Metrica non valida")
+                value = float(target) if isinstance(target, (int, float)) else _num(str(target))
+                if value is None:
+                    raise ValueError("Il traguardo deve essere un numero")
+                if value <= 0:
+                    raise ValueError("Il traguardo deve essere maggiore di zero")
+                goal = {"etichetta": etichetta.strip() or metrica, "metrica": metrica, "target": int(value) if value.is_integer() else value}
+                stato["obiettivo"] = goal
+            with open(path, "w", encoding="utf-8") as fh:
+                yaml.safe_dump(stato, fh, allow_unicode=True, sort_keys=False)
+        return goal
 
     def create_brand(self, nome: str) -> dict:
         nome = (nome or "").strip()
@@ -383,7 +459,8 @@ def read_metrics(path: Path, today: date | None = None) -> dict:
     """Legge 09-crescita/metriche.csv (separatore , o ;) e restituisce totali ultimi 7 giorni, settimana prima e
     serie giornaliera degli ultimi 28 giorni. Colonne riconosciute anche con nomi diversi (vedi METRICHE)."""
     today = today or date.today()
-    empty = {"disponibili": False, "ultimi7": {}, "precedenti7": {}, "serie": [], "righe": 0}
+    empty = {"disponibili": False, "ultimi7": {}, "precedenti7": {}, "ultimi28": {}, "precedenti28": {},
+             "serie": [], "righe": 0, "giorni": [], "colonne": [], "totali": {}}
     if not path.exists():
         return empty
     text = path.read_text(encoding="utf-8-sig", errors="replace")
@@ -436,8 +513,12 @@ def read_metrics(path: Path, today: date | None = None) -> dict:
         "colonne": list(cols.keys()),
         "ultimi7": total(today - timedelta(days=6), today),
         "precedenti7": total(today - timedelta(days=13), today - timedelta(days=7)),
+        "ultimi28": total(today - timedelta(days=27), today),
+        "precedenti28": total(today - timedelta(days=55), today - timedelta(days=28)),
         "serie": serie,
         "righe": rows,
+        "giorni": [d.isoformat() for d in sorted(per_day)],
+        "totali": total(date.min, date.max),
     }
 
 

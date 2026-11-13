@@ -15,10 +15,14 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import __version__
+from .activity import Activity
 from .brain import Brain
 from .config import Config, load_config
 from .events import bus, sse_format
+from .dashboard import build_dashboard, upsert_metrics
 from .network import build_network
+from .routines import Routines, git_backup
+from .watcher import Watcher
 from .store import HUB, Store
 from .voice import stt, tts
 from .voice import wakeword as ww
@@ -31,10 +35,21 @@ class AppState:
         self.cfg = cfg
         self.store = Store(cfg)
         self.store.ensure_workspace()
-        self.brain = Brain(cfg, self.store, bus.publish)
+        self.activity = Activity(cfg.data_dir)
+        self.brain = Brain(cfg, self.store, bus.publish, activity=self.activity)
+        self.routines = Routines(cfg, self.store, self.brain, bus.publish)
+        self.watcher = Watcher(self.store.ws, bus.publish)
         self.listener: ww.WakeWordListener | None = None
         self.voice_state = {"stato": "spento", "messaggio": ""}
         prefs = self._read_prefs()
+        # dopo un aggiornamento del programma le skill e il manuale si allineano da soli (le vecchie versioni restano in data/)
+        if prefs.get("versione") != __version__:
+            if prefs.get("versione") or (self.cfg.data_dir / "chat").exists() and any((self.cfg.data_dir / "chat").iterdir()):
+                try:
+                    self.store.update_skills(backup_tag=str(prefs.get("versione") or "prima"))
+                except OSError:
+                    pass
+            self.save_prefs(versione=__version__)
         self.active_brand = prefs.get("brand_attivo") or HUB
         try:
             self.store.brand_dir(self.active_brand)
@@ -120,7 +135,71 @@ class AppState:
                 "parole": self.cfg.parole_attivazione(),
             },
             "workspace": str(self.store.ws),
+            "coda": self.routines.pending(),
+            "routine_attive": sum(1 for r in self.routines.items if r.get("attiva")),
         }
+
+    # ------------------------------------------------------------- inbox dei numeri
+    INBOX_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".txt", ".pdf", ".json")
+
+    def inbox_dir(self, slug: str) -> Path:
+        return self.store.brand_dir(slug) / "09-crescita" / "inbox"
+
+    def save_inbox_file(self, slug: str, name: str, content: bytes) -> str:
+        import re
+        import time
+        if slug == HUB:
+            raise ValueError("Scegli prima un brand: i numeri appartengono a un brand.")
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name or "file").name).strip("-.") or "file"
+        if not safe.lower().endswith(self.INBOX_EXT):
+            raise ValueError("Formato non supportato. Usa uno screenshot (png, jpg), un PDF o un CSV.")
+        if len(content) > 15_000_000:
+            raise ValueError("File troppo grande (massimo 15 MB).")
+        folder = self.inbox_dir(slug)
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{safe}"
+        target.write_bytes(content)
+        self.queue_inbox(slug)
+        return target.name
+
+    def queue_inbox(self, slug: str) -> None:
+        """Mette in coda la lettura dei file: Neo li apre (anche le immagini), estrae i numeri e aggiorna i CSV."""
+        taken: list[Path] = []
+
+        def prompt() -> str:
+            folder = self.inbox_dir(slug)
+            taken[:] = sorted(p for p in folder.iterdir() if p.is_file()) if folder.is_dir() else []
+            if not taken:
+                return ""
+            names = ", ".join(p.name for p in taken)
+            base = f"brands/{slug}/09-crescita"
+            return (
+                f"Ci sono nuovi file da leggere in {base}/inbox/: {names}. Sono screenshot o esportazioni con i numeri "
+                "dell'account o delle vendite. Aprili uno per uno con Read (anche le immagini), estrai i numeri e il giorno o "
+                f"il periodo a cui si riferiscono. Poi aggiorna {base}/metriche.csv: una riga per giorno, intestazione esatta "
+                "`data,reach,views,commenti_keyword,follow,iscritti,vendite,ricavi,nota`, data nel formato AAAA-MM-GG; se il "
+                "giorno esiste già aggiorna quella riga senza duplicarla. Se un file riporta solo il totale di un periodo "
+                "(es. ultimi 7 giorni), scrivilo sull'ultimo giorno del periodo con `nota` = 'totale N giorni', a meno che "
+                "per quei giorni esistano già righe giornaliere dello stesso dato. Se ci sono risultati dei singoli post, "
+                f"aggiungili a {base}/contenuti.csv (`data,formato,hook,reach,views,salvataggi,condivisioni,"
+                "commenti_keyword,vendite`). Non stimare e non inventare: ciò che non si legge resta vuoto. Alla fine "
+                "elenca in breve cosa hai registrato e cosa non era leggibile."
+            )
+
+        def done(result: dict) -> None:
+            if result.get("error") or result.get("cancelled"):
+                return
+            dest = self.inbox_dir(slug) / "elaborati"
+            dest.mkdir(parents=True, exist_ok=True)
+            for p in taken:
+                try:
+                    p.replace(dest / p.name)
+                except OSError:
+                    pass
+            bus.publish("data_changed")
+
+        self.routines.enqueue({"tipo": "inbox", "brand": slug, "chiave": f"inbox:{slug}", "nome": "Lettura dei numeri",
+                               "via": "inbox", "modalita": "guidato", "prompt": prompt, "on_done": done})
 
 
 def _err(msg: str, code: int = 400) -> JSONResponse:
@@ -340,8 +419,97 @@ def create_app(cfg: Config | None = None) -> Starlette:
         return JSONResponse({"run_id": run_id})
 
     async def api_network(_request: Request):
-        data = await asyncio.to_thread(build_network, cfg, state.store, state.brain.ready)
+        data = await asyncio.to_thread(build_network, cfg, state.store, state.brain.ready, state.routines.list())
         return JSONResponse(data)
+
+    async def api_dashboard(request: Request):
+        brand = request.query_params.get("brand") or state.active_brand
+        try:
+            data = await asyncio.to_thread(build_dashboard, state.store, brand, state.activity)
+        except ValueError as exc:
+            return _err(str(exc))
+        data["coda"] = state.routines.pending()
+        data["routine"] = [{"id": r["id"], "nome": r["nome"], "prossima": r["prossima"], "attiva": r.get("attiva"), "esito": r.get("esito", "")}
+                           for r in state.routines.list()]
+        return JSONResponse(data)
+
+    async def api_metrics(request: Request):
+        body = await request.json()
+        brand = body.get("brand") or state.active_brand
+        if brand == HUB:
+            return _err("Scegli un brand: i numeri appartengono a un brand.")
+        try:
+            day = date.fromisoformat(str(body.get("data") or date.today().isoformat()))
+            if day > date.today():
+                return _err("La data è nel futuro")
+            path = state.store.brand_dir(brand) / "09-crescita" / "metriche.csv"
+            saved = await asyncio.to_thread(upsert_metrics, path, day, body.get("valori") or {})
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("data_changed")
+        return JSONResponse(saved)
+
+    async def api_goal(request: Request):
+        body = await request.json()
+        brand = body.get("brand") or state.active_brand
+        try:
+            goal = state.store.set_goal(brand, str(body.get("etichetta") or ""), str(body.get("metrica") or ""), body.get("target"))
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("data_changed")
+        return JSONResponse({"obiettivo": goal})
+
+    async def api_inbox(request: Request):
+        from urllib.parse import unquote
+        brand = request.query_params.get("brand") or state.active_brand
+        name = unquote(request.headers.get("x-nome-file") or request.query_params.get("nome") or "file")
+        content = await request.body()
+        if not content:
+            return _err("File vuoto")
+        try:
+            saved = await asyncio.to_thread(state.save_inbox_file, brand, name, content)
+        except ValueError as exc:
+            return _err(str(exc))
+        return JSONResponse({"salvato": saved, "in_coda": len(state.routines.pending())})
+
+    async def api_routines(request: Request):
+        if request.method == "GET":
+            return JSONResponse(state.routines.list())
+        try:
+            r = state.routines.create(await request.json())
+        except (ValueError, TypeError) as exc:
+            return _err(str(exc))
+        bus.publish("state_changed", reason="routine")
+        return JSONResponse(r)
+
+    async def api_routine_item(request: Request):
+        rid = request.path_params["rid"]
+        try:
+            if request.method == "DELETE":
+                ok = state.routines.delete(rid)
+                bus.publish("state_changed", reason="routine")
+                return JSONResponse({"ok": ok})
+            r = state.routines.update(rid, await request.json())
+        except (ValueError, TypeError) as exc:
+            return _err(str(exc))
+        bus.publish("state_changed", reason="routine")
+        return JSONResponse(r)
+
+    async def api_routine_run(request: Request):
+        r = state.routines.get(request.path_params["rid"])
+        if not r:
+            return _err("Routine non trovata", 404)
+        n = state.routines.enqueue_routine(r, manual=True)
+        return JSONResponse({"in_coda": n})
+
+    async def api_activity(request: Request):
+        brand = request.query_params.get("brand")
+        return JSONResponse({"voci": state.activity.recent(40, brand if brand and brand != HUB else None),
+                             "motore": state.activity.summary()})
+
+    async def api_backup(_request: Request):
+        ok, msg = await asyncio.to_thread(git_backup, cfg.root)
+        return JSONResponse({"ok": ok, "messaggio": msg})
 
     async def api_overview(request: Request):
         brand = request.query_params.get("brand") or state.active_brand
@@ -396,12 +564,16 @@ def create_app(cfg: Config | None = None) -> Starlette:
             stt.preload(v.get("modello_whisper", "small"))
         if v.get("parola_attivazione_attiva"):
             threading.Thread(target=state.start_listener, daemon=True).start()
+        state.watcher.start()
+        state.routines.start()
         if cfg.data["workspace"].get("brief_automatico_mattino") and state.brain.ready:
             if state._read_prefs().get("ultimo_brief") != date.today().isoformat():
                 await api_brief(None)  # type: ignore[arg-type]
 
     async def on_shutdown():
         state.stop_listener()
+        state.watcher.stop()
+        state.routines.stop()
         for brand in state.brain.busy_brands():
             state.brain.stop(brand=brand)
 
@@ -428,6 +600,15 @@ def create_app(cfg: Config | None = None) -> Starlette:
         Route("/api/aggiorna-skill", api_update_skills, methods=["POST"]),
         Route("/api/panoramica", api_overview),
         Route("/api/rete", api_network),
+        Route("/api/cruscotto", api_dashboard),
+        Route("/api/metriche", api_metrics, methods=["POST"]),
+        Route("/api/obiettivo", api_goal, methods=["POST"]),
+        Route("/api/inbox", api_inbox, methods=["POST"]),
+        Route("/api/routine", api_routines, methods=["GET", "POST"]),
+        Route("/api/routine/{rid}", api_routine_item, methods=["PATCH", "DELETE"]),
+        Route("/api/routine/{rid}/esegui", api_routine_run, methods=["POST"]),
+        Route("/api/attivita", api_activity),
+        Route("/api/backup", api_backup, methods=["POST"]),
         Route("/api/aggiornamenti", api_check_update),
         Route("/api/aggiorna", api_apply_update, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),

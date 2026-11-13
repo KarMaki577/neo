@@ -24,6 +24,15 @@ Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude C
   con andamento), le direttive e i documenti; a destra il command deck con tutte le skill a un clic.
 - **Rete**: tutto il sistema come una rete neurale (reparti, skill, agenti, strumenti, API, MCP, voce, brand,
   documenti). I nodi da attivare sono tratteggiati; quando Neo usa uno strumento il nodo si accende in diretta.
+- **Cruscotto** (Alt+2): tutte le dashboard in un posto, sempre visibili. KPI con andamento, grafico a 28 giorni,
+  imbuto da chi ti vede a chi compra, calendario di contenuti e numeri, percorso e obiettivo, contenuti migliori,
+  attività di Neo. Se un dato manca il riquadro resta "in attesa di dati" e si accende da solo quando arriva.
+- **Numeri in automatico**: trascina uno screenshot degli insights (o un CSV) ovunque nella finestra: Neo lo legge
+  e aggiorna `09-crescita/metriche.csv`. In alternativa inserimento rapido a mano. Ogni cambio ai file aggiorna
+  subito plancia e cruscotto, senza ricaricare.
+- **Routine** (Alt+5): quello che Neo fa da solo a orari fissi (brief del mattino, contenuti del giorno, report
+  del lunedì, promemoria numeri, backup su GitHub) più quelle che crei tu. Partono in coda, una alla volta.
+- **Tutti i comandi** (Ctrl+K): cerca viste, brand, skill, azioni, colori; se non trova niente lo chiede a Neo.
 - **Brief del giorno**: priorità, task e contenuti da fare per tutti i brand.
 - **Panoramica** (la dashboard): per ogni brand vedi dove sei nel percorso, i numeri degli ultimi 7 giorni
   (vendite, ricavi, iscritti, commenti keyword, reach, letti da `09-crescita/metriche.csv`), i contenuti di oggi,

@@ -123,6 +123,7 @@ function renderSignals() {
     sig(busy ? "hot" : "on", busy ? `al lavoro su ${busy}` : "pronto"),
     sig(v.attivazione_accesa ? "on" : "", v.attivazione_accesa ? `ascolto «${v.parole[0].toLowerCase()}»` : "ascolto spento"),
     sig(c.modalita === "autonomo" ? "hot" : "on", c.modalita),
+    (S.st.coda || []).length ? sig("hot", `${S.st.coda.length} in coda`) : (S.st.routine_attive ? sig("on", `${S.st.routine_attive} routine`) : ""),
   ].join("");
 }
 
@@ -191,11 +192,14 @@ function renderDirective() {
     ["Come lavoriamo insieme?", "Spiegami in breve cosa sai fare e come lavoriamo insieme, passo per passo."],
   ];
   el.innerHTML = `<div class="lbl"><b>obiettivo principale</b>  ${esc(x.lbl.toLowerCase())}</div>
-    <div class="num">${x.num == null ? "—" : esc(fmtNum(x.num))}${x.unit ? `<small>${esc(x.unit)}</small>` : ""}</div>
+    <div class="num">${x.num == null ? "—" : `<span class="count" data-key="dir-${S.brand}" data-v="${x.num}">${esc(fmtNum(x.num))}</span>`}${x.unit ? `<small>${esc(x.unit)}</small>` : ""}</div>
     ${pct != null ? `<div class="bar"><span style="width:${Math.max(pct, 1)}%"></span></div>` : `<div class="bar"><span style="width:100%;opacity:.25"></span></div>`}
     <div class="foot">${x.foot.map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join("")}</div>
+    ${b && !b.obiettivo ? `<button class="tiny goal-set" data-act="obiettivo">Imposta l'obiettivo del brand</button>` : ""}
     ${S.hasMsgs ? "" : `<div class="starters">${ideas.map(([l, p]) => `<button class="starter" data-p="${esc(p || "")}">${esc(l)}</button>`).join("")}</div>`}`;
   $$(".starter", el).forEach(c => c.onclick = () => c.dataset.p ? send(c.dataset.p) : newBrand());
+  const gs = $(".goal-set", el); if (gs) gs.onclick = openGoal;
+  if (typeof countUp === "function") countUp(el);
 }
 
 // ------------------------------------------------------------------ pannelli
@@ -211,28 +215,27 @@ function sparkPath(vals, w = 260, h = 26) {
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="${l} L ${w} ${h} L 0 ${h} Z"/><path class="l" d="${l}"/></svg>`;
 }
 
+function ghostSpark(w = 260, h = 26) {
+  return `<svg class="ghost" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="l" d="M0 ${h - 6} C ${w * .3} ${h - 7}, ${w * .5} ${h * .5}, ${w * .7} ${h * .45} S ${w * .95} ${h * .2}, ${w} ${h * .22}"/></svg>`;
+}
+
 function vitalsBlock() {
-  const d = S.ov, m = d?.metriche;
-  let rows = "";
-  if (m && m.disponibili) {
-    rows = ["vendite", "ricavi", "iscritti", "reach"].filter(k => m.ultimi7[k] != null || (m.colonne || []).includes(k)).map(k => {
-      const now = m.ultimi7[k], prev = m.precedenti7[k];
-      let delta = "", cls = "";
-      if (now != null && prev) { const p = Math.round((now - prev) / prev * 100); delta = `${p > 0 ? "▲" : p < 0 ? "▼" : "■"} ${Math.abs(p)}% / sett`; cls = p > 0 ? "up" : p < 0 ? "down" : ""; }
-      return `<div class="vital"><div class="top"><span class="k">${esc((METRIC_LABEL[k] || k).toLowerCase())}</span><span class="d ${cls}">${delta}</span></div>
-        <div class="v">${fmtNum(now)}${k === "ricavi" ? "<small>€</small>" : ""}</div>${sparkPath(m.serie.map(p => p[k] || 0))}</div>`;
-    }).join("");
-  } else if (d?.tipo === "brand") {
-    const b = d.brand, open = (d.task || []).filter(t => !t.fatto).length;
-    rows = `<div class="vital"><div class="top"><span class="k">percorso</span><span class="d">${b.fasi.filter(f => f.stato === "fatto").length} / 9 fasi</span></div><div class="v">${b.progresso}<small>%</small></div></div>
-      <div class="vital"><div class="top"><span class="k">da fare</span></div><div class="v">${open}</div></div>
-      <p class="muted" style="margin:10px 0 0">Vendite, iscritti e reach compaiono qui quando registri i primi numeri dell'account.</p>`;
-  } else if (d) {
-    const open = (S.st.task || []).filter(t => !t.fatto).length;
-    rows = `<div class="vital"><div class="top"><span class="k">brand</span></div><div class="v">${d.brands.length}</div></div>
-      <div class="vital"><div class="top"><span class="k">da fare</span></div><div class="v">${open}</div></div>`;
-  }
-  return `<section><h2>parametri vitali <span>7 giorni</span></h2>${rows}</section>`;
+  const d = S.ov, m = d?.metriche || { disponibili: false, ultimi7: {}, precedenti7: {}, serie: [], colonne: [] };
+  const rows = ["vendite", "ricavi", "iscritti", "reach"].map(k => {
+    const has = m.disponibili && (m.ultimi7[k] != null || (m.colonne || []).includes(k));
+    if (!has) {
+      return `<div class="vital ghost"><div class="top"><span class="k">${esc((METRIC_LABEL[k] || k).toLowerCase())}</span><span class="d">in attesa di dati</span></div>
+        <div class="v">—</div>${ghostSpark()}</div>`;
+    }
+    const now = m.ultimi7[k] ?? 0, prev = m.precedenti7[k];
+    let delta = "", cls = "";
+    if (prev) { const p = Math.round((now - prev) / prev * 100); delta = `${p > 0 ? "▲" : p < 0 ? "▼" : "■"} ${Math.abs(p)}% / sett`; cls = p > 0 ? "up" : p < 0 ? "down" : ""; }
+    return `<div class="vital"><div class="top"><span class="k">${esc((METRIC_LABEL[k] || k).toLowerCase())}</span><span class="d ${cls}">${delta}</span></div>
+      <div class="v"><span class="count" data-key="v-${S.brand}-${k}" data-v="${now}">${fmtNum(now)}</span>${k === "ricavi" ? "<small>€</small>" : ""}</div>${sparkPath(m.serie.map(p => p[k] || 0))}</div>`;
+  }).join("");
+  const none = !m.disponibili;
+  return `<section><h2>parametri vitali <span>${none ? "in attesa" : "7 giorni"}</span></h2>${rows}
+    <div class="vital-acts"><button class="tiny" data-act="numeri">Registra i numeri</button><button class="tiny" data-act="cruscotto">Apri il cruscotto</button></div></section>`;
 }
 
 function tasksBlock() {
@@ -272,6 +275,7 @@ function renderLeft() {
   const el = $("#hudLeft");
   el.innerHTML = vitalsBlock() + tasksBlock() + docsBlock();
   bindTasks(el); bindActions(el);
+  if (typeof countUp === "function") countUp(el);
 }
 
 // Command deck: le skill a portata di clic
@@ -327,6 +331,10 @@ function bindActions(root) {
   $$("[data-slug]", root).forEach(b => b.onclick = () => selectBrand(b.dataset.slug));
   $$("[data-phase]", root).forEach(b => b.onclick = () => workOnPhase(b.dataset.phase));
   $$("[data-doc]", root).forEach(b => b.onclick = () => openArchive(b.dataset.doc));
+  $$("[data-act]", root).forEach(b => b.onclick = () => {
+    const a = b.dataset.act;
+    if (a === "numeri") openNumbers(); else if (a === "cruscotto") openDashboard(); else if (a === "obiettivo") openGoal();
+  });
   $$("[data-prompt]", root).forEach(b => b.onclick = () => {
     const p = b.dataset.prompt;
     if (p === "__brief") brief(); else if (p === "__new") newBrand(); else send(p);
@@ -590,9 +598,9 @@ function updateComposer() {
 // ------------------------------------------------------------------ reparto Rete
 const NET_TYPES = [
   ["reparto", "Reparti"], ["skill", "Skill"], ["agente", "Agenti"], ["strumento", "Strumenti"], ["api", "API"], ["mcp", "MCP"],
-  ["voce", "Voce"], ["memoria", "Memoria"], ["brand", "Brand"], ["documento", "Documenti"],
+  ["voce", "Voce"], ["memoria", "Memoria"], ["routine", "Routine"], ["brand", "Brand"], ["documento", "Documenti"],
 ];
-const NET_KIND = { core: "nucleo", reparto: "reparto", skill: "skill", agente: "agente", strumento: "strumento", api: "API esterna", mcp: "server MCP", voce: "voce", memoria: "memoria", brand: "brand", documento: "documento" };
+const NET_KIND = { core: "nucleo", reparto: "reparto", skill: "skill", agente: "agente", strumento: "strumento", api: "API esterna", mcp: "server MCP", voce: "voce", memoria: "memoria", routine: "routine", brand: "brand", documento: "documento" };
 
 async function openNetwork() {
   $("#network").classList.remove("hidden");
@@ -742,6 +750,7 @@ function systemSheet() {
     row("Cartella di lavoro", st.workspace),
     row("Versione", st.versione),
     `<label class="sys-row" style="cursor:pointer"><span>Leggi ad alta voce anche le risposte scritte</span><input type="checkbox" id="speakAll" ${S.speakAll ? "checked" : ""}></label>`,
+    `<label class="sys-row" style="cursor:pointer"><span>Suoni dell'interfaccia</span><input type="checkbox" id="sndOn" ${Sound.on ? "checked" : ""}></label>`,
     `<div class="sys-actions">
        <button class="cmd-btn small ghost" id="sysWake">${v.attivazione_accesa ? "Spegni l'ascolto" : "Accendi l'ascolto"}</button>
        <button class="cmd-btn small ghost" id="sysUpd">Cerca aggiornamenti</button>
@@ -749,6 +758,7 @@ function systemSheet() {
      </div><p class="muted" id="sysMsg"></p>`,
   ].join(""));
   $$(".theme").forEach(b => b.onclick = () => { setTheme(b.dataset.themeId); $$(".theme").forEach(x => x.classList.toggle("active", x === b)); });
+  $("#sndOn").onchange = e => { Sound.on = e.target.checked; localStorage.setItem("suoni", Sound.on ? "1" : "0"); if (Sound.on) blip("ok"); };
   $("#speakAll").onchange = e => { S.speakAll = e.target.checked; localStorage.setItem("speakAll", S.speakAll ? "1" : ""); };
   $("#sysWake").onclick = async () => {
     try { await api("/api/voce", { json: { azione: v.attivazione_accesa ? "spegni" : "accendi" } }); } catch (e) { toast(e.message, "warn"); }
@@ -789,6 +799,7 @@ function handle(e) {
       if (e.via === "voce") S.lastVia[e.brand] = "voce";
       if (e.brand === S.brand) { S.showStream = true; addMsg("utente", e.text, { via: e.via }); S.live[e.brand].el = addMsg("assistente", "", { live: true }); }
       S.net?.pulse(["core"]);
+      if (e.brand === S.brand) blip("start");
       updateComposer(); refreshSoon();
       break;
     case "delta": {
@@ -820,24 +831,34 @@ function handle(e) {
       const viaVoice = S.lastVia[e.brand] === "voce";
       if (!e.cancelled && !e.error && S.st?.voce?.leggi_risposte && (viaVoice || S.speakAll)) speak(e.voice || e.text);
       S.lastVia[e.brand] = "testo";
+      blip(e.error ? "err" : "done");
       updateComposer(); refreshSoon();
       if (!$("#network").classList.contains("hidden")) setTimeout(openNetwork, 600); // nuovi documenti nella rete
       break;
     }
     case "voice_status":
       if (S.st) S.st.voce.stato = { stato: e.stato, messaggio: e.messaggio };
-      if (e.stato === "comando") stopSpeaking();
+      if (e.stato === "comando") { stopSpeaking(); blip("wake"); }
       if (e.stato === "errore") toast(e.messaggio, "warn");
       if (e.stato === "in_ascolto" || e.stato === "spento") refreshSoon();
       renderPresence(); renderListenLine();
       break;
     case "voice_heard": if (e.note) toast(e.note); break;
     case "notice": toast(e.text, e.level || ""); break;
+    case "queue": if (S.st) { S.st.coda = new Array(e.in_coda || 0).fill({}); renderSignals(); } refreshSoon(); break;
+    case "data_changed":
     case "state_changed": refreshSoon(); break;
   }
 }
 
-function refreshSoon() { clearTimeout(refreshSoon._h); refreshSoon._h = setTimeout(refresh, 300); }
+function refreshSoon() {
+  clearTimeout(refreshSoon._h);
+  refreshSoon._h = setTimeout(async () => {
+    await refresh();
+    if (typeof Dash !== "undefined" && Dash.open) loadDashboard();
+    if (typeof Rout !== "undefined" && Rout.open) loadRoutines();
+  }, 300);
+}
 
 // ------------------------------------------------------------------ collegamenti
 function bind() {
@@ -877,9 +898,11 @@ function bind() {
 (async function init() {
   S.speakAll = !!localStorage.getItem("speakAll");
   S.sphere = new NeoSphere($("#sphere"));
-  bind();
+  bind(); bindExtra();
   tickClock(); setInterval(tickClock, 1000);
   await refresh();
+  bootSequence(S.st);
+  setInterval(() => { if (!document.hidden) refreshSoon(); }, 60000); // rete di sicurezza: riallinea ogni minuto
   await loadThread();
   connectEvents();
   if ("speechSynthesis" in window) speechSynthesis.getVoices();

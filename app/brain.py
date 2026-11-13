@@ -97,10 +97,16 @@ class Run:
     proc: subprocess.Popen | None = None
     started: float = field(default_factory=time.time)
     cancelled: bool = False
+    via: str = "testo"
+    label: str = ""
+    tools: int = 0
+    files: list = field(default_factory=list)
+    on_done: Callable[[dict], None] | None = None
 
 
 class Brain:
-    def __init__(self, cfg: Config, store: Store, publish: Callable[..., None]):
+    def __init__(self, cfg: Config, store: Store, publish: Callable[..., None], activity=None):
+        self.activity = activity
         self.cfg = cfg
         self.store = store
         self.publish = publish
@@ -134,7 +140,9 @@ class Brain:
             contesto = (f"Brand ATTIVO: '{info['nome']}' (cartella brands/{brand}/). "
                         f"Fase corrente: {info['fase_corrente']}. Lavora e salva SOLO dentro brands/{brand}/ "
                         "salvo diversa richiesta.")
-        voce = ("L'utente ti ha parlato A VOCE: rispondi in modo ancora più breve e parlato." if via == "voce" else "")
+        voce = ("L'utente ti ha parlato A VOCE: rispondi in modo ancora più breve e parlato." if via == "voce" else
+                "Questo è un lavoro AUTOMATICO (routine): l'utente non è davanti allo schermo. Non fare domande, prendi la "
+                "lettura più ragionevole, salva tutto su file e chiudi con un riassunto breve." if via in ("routine", "inbox") else "")
         return (
             f"Ti chiami {nome}. Sei l'assistente operativo di {utente} per il suo business di prodotti digitali "
             f"venduti tramite account social. Oggi è {oggi}. {contesto} {voce} "
@@ -168,16 +176,17 @@ class Brain:
         return cmd
 
     # ------------------------------------------------------------ esecuzione
-    def start(self, brand: str, text: str, via: str = "testo", mode: str | None = None) -> str:
+    def start(self, brand: str, text: str, via: str = "testo", mode: str | None = None,
+              on_done: Callable[[dict], None] | None = None, label: str = "") -> str:
         if not self.ready:
             raise RuntimeError("Claude Code non trovato. Installalo e fai il login (vedi INSTALLA.md).")
         with self._lock:
             if any(r.brand == brand for r in self._runs.values()):
                 raise RuntimeError("Sto già lavorando su questo brand: aspetta o premi Stop.")
-            run = Run(id=uuid.uuid4().hex[:10], brand=brand, mode=mode or self.mode)
+            run = Run(id=uuid.uuid4().hex[:10], brand=brand, mode=mode or self.mode, via=via, label=label, on_done=on_done)
             self._runs[run.id] = run
         self.store.append_chat(brand, "utente", text, via=via)
-        self.publish("run_start", run_id=run.id, brand=brand, text=text, via=via, mode=run.mode)
+        self.publish("run_start", run_id=run.id, brand=brand, text=text, via=via, mode=run.mode, label=label)
         threading.Thread(target=self._worker, args=(run, text, via), daemon=True).start()
         return run.id
 
@@ -261,9 +270,21 @@ class Brain:
                   for d in denials if isinstance(d, dict)]
         if shown or error:
             self.store.append_chat(brand, "assistente", shown or "", voce=spoken, errore=error, bloccati=denied)
+        duration = round(time.time() - run.started, 1)
+        if self.activity:
+            try:
+                self.activity.record(brand=brand, via=run.via, etichetta=run.label, testo=text[:180], durata_s=duration,
+                                     strumenti=run.tools, file=run.files[:12], errore=error or "", annullato=run.cancelled)
+            except OSError:
+                pass
         self.publish("run_end", run_id=run.id, brand=brand, text=shown, voice=spoken, error=error,
-                     denied=denied, cancelled=run.cancelled)
+                     denied=denied, cancelled=run.cancelled, via=run.via, label=run.label, duration=duration)
         self.publish("state_changed", brand=brand)
+        if run.on_done:
+            try:
+                run.on_done({"error": error, "cancelled": run.cancelled, "text": shown, "brand": brand})
+            except Exception as exc:  # noqa: BLE001
+                self.publish("notice", level="warn", text=f"Dopo il lavoro: {exc}")
 
     def handle_event(self, run: Run, ev: dict, pieces: list[str]) -> dict | None:
         """Interpreta un evento stream-json. Restituisce info utili (session_id, risultato)."""
@@ -286,6 +307,12 @@ class Brain:
                 if block.get("type") == "text" and not sub:
                     pieces.append(block.get("text") or "")
                 elif block.get("type") == "tool_use":
+                    run.tools += 1
+                    if block.get("name") in ("Write", "Edit"):
+                        path = str((block.get("input") or {}).get("file_path") or "").replace("\\", "/")
+                        rel = path.split("/workspace/", 1)[-1] if "/workspace/" in path else path
+                        if rel and rel not in run.files:
+                            run.files.append(rel)
                     self.publish("tool", run_id=run.id, brand=run.brand, name=block.get("name"),
                                  detail=describe_tool(block.get("name", ""), block.get("input")), sub=sub,
                                  nodes=tool_node(block.get("name", ""), block.get("input")))

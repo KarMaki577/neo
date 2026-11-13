@@ -27,6 +27,7 @@ DEPARTMENTS: list[tuple[str, str, str, list[str]]] = [
     ("integrazioni", "Integrazioni", "Collegamenti con servizi esterni", ["integrazioni"]),
     ("memoria", "Memoria", "Brand, documenti, decisioni e conoscenze", []),
     ("sensi", "Voce", "Ascolto e parola", []),
+    ("automazioni", "Routine", "Quello che Neo fa da solo a orari fissi", []),
     ("strumenti", "Strumenti", "Come Neo agisce: web, file, comandi", []),
 ]
 
@@ -126,7 +127,8 @@ def _mcp_servers(ws: Path) -> list[str]:
     return sorted(names)
 
 
-def build_network(cfg: Config, store: Store, brain_ready: bool, files_per_brand: int = 24) -> dict[str, Any]:
+def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[dict] | None = None,
+                  files_per_brand: int = 24) -> dict[str, Any]:
     nodes: list[dict] = []
     edges: list[list[str]] = []
     ids: set[str] = set()
@@ -190,6 +192,12 @@ def build_network(cfg: Config, store: Store, brain_ready: bool, files_per_brand:
     add("voice:whisper", "Whisper", "voce", "attivo" if stt.available() else "spento", "Capisce quello che dici (offline)", "dep:sensi")
     add("voice:vosk", "Parola di attivazione", "voce", "attivo" if ww.available() else "spento", f"Si attiva quando dici «{cfg.nome}»", "dep:sensi")
     add("voice:tts", "Voce neurale", "voce", "attivo" if tts.available() else "spento", "La voce con cui ti risponde", "dep:sensi")
+
+    # routine
+    for r in routines or []:
+        when = f"alle {r.get('orario', '')}" + ("" if len(r.get("giorni") or []) == 7 else ", solo alcuni giorni")
+        add(f"routine:{r['id']}", r["nome"], "routine", "attivo" if r.get("attiva") else "spento",
+            f"{r.get('descrizione') or ''} ({when})".strip(), "dep:automazioni")
 
     # servizi esterni / API
     env = _env_keys(cfg.root / ".env")
