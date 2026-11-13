@@ -140,7 +140,18 @@ if (-not $SoloVerifica) {
     } catch { Ko "FreeLLMAPI non installato: $($_.Exception.Message). Scaricalo da https://github.com/tashfeenahmed/freellmapi/releases/latest" }
   }
 
-  if (-not (Trova 'docker')) {
+  # Docker Desktop su Windows ha bisogno di WSL (e della virtualizzazione accesa nel BIOS)
+  if ((Trova 'docker') -or (Test-Path "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe")) {
+    & wsl.exe --status 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      Ko 'WSL non installato: Docker Desktop non puo partire senza.'
+      if (Chiedi 'Installo WSL? (Windows chiede il permesso di amministratore, poi serve un riavvio)') {
+        try { Start-Process -FilePath 'wsl.exe' -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait; Ok 'WSL installato: riavvia il PC' }
+        catch { Ko "WSL non installato: $($_.Exception.Message)" }
+      }
+    } else { Ok 'WSL presente' }
+  }
+  if (-not (Trova 'docker') -and -not (Test-Path "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe")) {
     Ko 'Docker non trovato: Strix lo usa per la sua sandbox.'
     if ((Trova 'winget') -and (Chiedi 'Installo Docker Desktop con winget? (serve un riavvio)')) {
       winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
@@ -160,7 +171,8 @@ if (-not $SoloVerifica) {
       Ok ("Node.js " + ((& node --version 2>$null) -join ' '))
     }
   }
-  if (Chiedi 'Configuro adesso claude-mem (memoria tra le sessioni; si apre una pagina nel browser)?') {
+  if (Trova 'claude-mem') { Ok 'claude-mem gia configurato (per rifare la configurazione: npx claude-mem install)' }
+  elseif (Chiedi 'Configuro adesso claude-mem (memoria tra le sessioni; si apre una pagina nel browser)?') {
     & npx -y claude-mem@latest install 2>&1 | ForEach-Object { "    $_" }
   } else { Info 'claude-mem: lo configuri quando vuoi con  npx claude-mem install' }
 
@@ -203,8 +215,12 @@ function Controlla($nome, $comando, $argomenti, $aiuto) {
 Controlla 'Strix' 'strix' @('--version') 'Rilancia questo file (usa uv).'
 Controlla 'Agent Reach' 'agent-reach' @('version') 'Rilancia questo file (usa uv).'
 Controlla 'OmniRoute' 'omniroute' @('--version') 'npm install -g omniroute'
-if (Trova 'docker') {
-  & docker info 2>$null | Out-Null
+& wsl.exe --status 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { [void]$problemi.Add('WSL non installato: Docker non puo partire (rilancia questo file e accetta, poi riavvia; serve la virtualizzazione accesa nel BIOS)') }
+$dockerExe = Trova 'docker'
+if (-not $dockerExe -and (Test-Path "$env:ProgramFiles\Docker\Docker\resources\bin\docker.exe")) { $dockerExe = "$env:ProgramFiles\Docker\Docker\resources\bin\docker.exe" }
+if ($dockerExe) {
+  & $dockerExe info 2>$null | Out-Null
   if ($LASTEXITCODE -eq 0) { Ok 'Docker acceso'; $esitoProg['Docker'] = 'ok' }
   else { Ko 'Docker installato ma spento: apri Docker Desktop'; $esitoProg['Docker'] = 'spento'; [void]$problemi.Add('Docker spento: apri Docker Desktop prima di usare Strix') }
 } else { Ko 'Docker non installato'; $esitoProg['Docker'] = 'mancante'; [void]$problemi.Add('Docker Desktop non installato (serve a Strix in locale)') }
