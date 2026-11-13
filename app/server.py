@@ -20,6 +20,7 @@ from .brain import Brain
 from .config import Config, load_config
 from .events import bus, sse_format
 from .dashboard import build_dashboard, upsert_metrics
+from .desktop import create_shortcuts
 from .network import build_network
 from .routines import Routines, git_backup
 from .watcher import Watcher
@@ -511,6 +512,15 @@ def create_app(cfg: Config | None = None) -> Starlette:
         ok, msg = await asyncio.to_thread(git_backup, cfg.root)
         return JSONResponse({"ok": ok, "messaggio": msg})
 
+    async def api_collegamento(_request: Request):
+        try:
+            fatti = await asyncio.to_thread(create_shortcuts, cfg.root)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"ok": False, "messaggio": f"Non riesco a creare l'icona: {exc}"})
+        if not fatti:
+            return JSONResponse({"ok": False, "messaggio": "L'icona si crea solo su Windows."})
+        return JSONResponse({"ok": True, "messaggio": "Fatto: trovi Neo sul desktop e nel menu Start."})
+
     async def api_overview(request: Request):
         brand = request.query_params.get("brand") or state.active_brand
         try:
@@ -609,6 +619,7 @@ def create_app(cfg: Config | None = None) -> Starlette:
         Route("/api/routine/{rid}/esegui", api_routine_run, methods=["POST"]),
         Route("/api/attivita", api_activity),
         Route("/api/backup", api_backup, methods=["POST"]),
+        Route("/api/collegamento", api_collegamento, methods=["POST"]),
         Route("/api/aggiornamenti", api_check_update),
         Route("/api/aggiorna", api_apply_update, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),

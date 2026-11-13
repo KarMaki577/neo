@@ -755,6 +755,7 @@ function systemSheet() {
        <button class="cmd-btn small ghost" id="sysWake">${v.attivazione_accesa ? "Spegni l'ascolto" : "Accendi l'ascolto"}</button>
        <button class="cmd-btn small ghost" id="sysUpd">Cerca aggiornamenti</button>
        <button class="cmd-btn small ghost" id="sysSkills">Aggiorna le skill dal modello</button>
+       <button class="cmd-btn small ghost" id="sysIcon">Metti Neo sul desktop</button>
      </div><p class="muted" id="sysMsg"></p>`,
   ].join(""));
   $$(".theme").forEach(b => b.onclick = () => { setTheme(b.dataset.themeId); $$(".theme").forEach(x => x.classList.toggle("active", x === b)); });
@@ -772,6 +773,10 @@ function systemSheet() {
       $("#sysMsg").innerHTML = `${esc(r.messaggio)}:<br>${r.novita.map(esc).join("<br>")}<br><button class="cmd-btn small" id="sysApply" style="margin-top:10px">Aggiorna e riavvia Neo</button>`;
       $("#sysApply").onclick = async () => { await api("/api/aggiorna", { json: {} }); $("#sysMsg").textContent = "Aggiornamento in corso: la pagina si ricarica da sola."; };
     } catch (e) { $("#sysMsg").textContent = e.message; }
+  };
+  $("#sysIcon").onclick = async () => {
+    $("#sysMsg").textContent = "Creo l'icona…";
+    try { const r = await api("/api/collegamento", { json: {} }); $("#sysMsg").textContent = r.messaggio; } catch (e) { $("#sysMsg").textContent = e.message; }
   };
   $("#sysSkills").onclick = async () => {
     if (!confirm("Sostituisce le skill e il manuale di Neo con la versione del programma. I tuoi brand e documenti non vengono toccati. Continuare?")) return;

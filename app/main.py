@@ -7,11 +7,11 @@ import socket
 import sys
 import threading
 import time
-import webbrowser
 
 import uvicorn
 
 from .config import load_config
+from .desktop import ensure_shortcuts_once, open_window
 from .server import create_app
 
 
@@ -41,7 +41,7 @@ def main() -> None:
         # è già acceso: apri solo la dashboard invece di avviarne un secondo
         print(f"{cfg.nome} è già acceso su {url}")
         if not args.no_browser:
-            webbrowser.open(url)
+            open_window(url)
         return
 
     if os.name == "nt":
@@ -59,8 +59,10 @@ def main() -> None:
                 if port_in_use(host, port):
                     break
                 time.sleep(0.25)
-            webbrowser.open(url)
+            open_window(url)
         threading.Thread(target=_open, daemon=True).start()
+
+    threading.Thread(target=ensure_shortcuts_once, args=(cfg.data_dir,), daemon=True).start()
 
     print(f"{cfg.nome} acceso su {url}  (chiudi con ferma.bat)")
     try:

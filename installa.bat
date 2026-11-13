@@ -60,11 +60,14 @@ if errorlevel 1 (
   echo [ok] Claude Code trovato
 )
 
-rem --- 6. Test rapidi ------------------------------------------------
+rem --- 6. Icona sul desktop ------------------------------------------
+".venv\Scripts\python.exe" -c "from app.desktop import create_shortcuts; create_shortcuts()" && echo [ok] Icona Neo sul desktop
+
+rem --- 7. Test rapidi ------------------------------------------------
 ".venv\Scripts\python.exe" -m pytest -q tests
 echo.
 echo ============================================================
-echo   FATTO. Avvia con avvia.bat ^(con finestra^) oppure
+echo   FATTO. Apri Neo dall'icona sul desktop, oppure con avvia.bat ^(con finestra^) o
 echo   avvia-silenzioso.vbs ^(senza finestra, resta acceso^).
 echo   Per farlo partire all'accensione del PC: avvio-automatico.bat
 echo ============================================================
