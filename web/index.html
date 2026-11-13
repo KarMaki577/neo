@@ -4,21 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Neo</title>
-  <link rel="icon" type="image/svg+xml" href="/static/neo.svg">
-  <link rel="icon" type="image/png" sizes="192x192" href="/static/neo-icon.png">
+  <link rel="icon" type="image/svg+xml" href="/static/neo.svg" id="favSvg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/neo-icon.png" id="favPng">
+  <link rel="apple-touch-icon" href="/static/neo-icon.png" id="favApple">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
-  <script>try { document.documentElement.dataset.theme = localStorage.getItem("mondo") === "ecommerce" ? "smeraldo" : (localStorage.getItem("tema") || "brace"); } catch (e) {}</script>
+  <script>try { var ec = localStorage.getItem("mondo") === "ecommerce"; document.documentElement.dataset.theme = ec ? "smeraldo" : (localStorage.getItem("tema") || "brace"); if (ec) { document.getElementById("favSvg").href = "/static/neo-ecom.svg"; document.getElementById("favPng").href = "/static/neo-icon-ecom.png"; } } catch (e) {}</script>
 </head>
 <body>
   <div class="deck" id="deck">
 
     <header class="telemetry">
-      <div class="wordmark">
-        <span class="wm" id="wmName">N.E.O.</span>
-        <span class="wm-sub" id="wmSub">centro di comando per prodotti digitali</span>
+      <div class="brandmark">
+        <img class="wm-logo" id="wmLogo" src="/static/neo.svg" alt="" width="46" height="46">
+        <div class="wordmark">
+          <span class="wm" id="wmName">N.E.O.</span>
+          <span class="wm-sub" id="wmSub">centro di comando per prodotti digitali</span>
+        </div>
       </div>
       <div class="signals" id="signals"></div>
       <div class="clock"><span class="hh" id="clockTime">--:--</span><span class="ss" id="clockSec">00</span><span class="dd" id="clockDate"></span></div>
@@ -166,7 +170,7 @@
     </div>
   </div>
   <div class="drop-veil hidden" id="dropVeil"><div><b>Rilascia qui</b><span>Neo legge il file e aggiorna i numeri del brand</span></div></div>
-  <div class="boot" id="boot"><div class="boot-in"><b>N.E.O.</b><ul id="bootLines"></ul></div></div>
+  <div class="boot" id="boot"><div class="boot-in"><img class="boot-logo" id="bootLogo" src="/static/neo.svg" alt="" width="96" height="96"><b>N.E.O.</b><ul id="bootLines"></ul></div></div>
 
   <!-- Reparto Rete -->
   <section class="network hidden" id="network" role="dialog" aria-modal="true" aria-label="Rete di Neo">
