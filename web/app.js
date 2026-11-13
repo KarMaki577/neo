@@ -623,7 +623,7 @@ async function openNetwork() {
   });
   $("#netLegend").innerHTML = `<span><i style="background:var(--accent);box-shadow:var(--glow)"></i>nucleo, skill, agenti, brand</span>
     <span><i style="background:#b4c8e6"></i>strumenti, API, MCP, voce</span><span><i style="background:#eceef4"></i>reparti</span>
-    <span><i style="border:1px dashed #9095a1"></i>da attivare</span><span>trascina, rotella per lo zoom, clicca un nodo</span>`;
+    <span><i style="border:1px dashed #9095a1"></i>da attivare</span><span>trascina per ruotare, rotella per lo zoom, clicca un nodo</span>`;
 }
 
 function closeNetwork() { $("#network").classList.add("hidden"); S.net?.stop(); $("#netInfo").classList.add("hidden"); if (S.net) S.net.selected = null; }
