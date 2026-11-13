@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
-  <script>try { document.documentElement.dataset.theme = localStorage.getItem("tema") || "brace"; } catch (e) {}</script>
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("mondo") === "ecommerce" ? "smeraldo" : (localStorage.getItem("tema") || "brace"); } catch (e) {}</script>
 </head>
 <body>
   <div class="deck" id="deck">
@@ -57,6 +57,10 @@
         <div class="dock-group">
           <button class="dock-btn" id="btnStream" title="Mostra la conversazione">Conversazione</button>
           <button class="dock-btn" id="btnDash" title="Cruscotto: tutti i numeri, sempre in diretta (Alt+2)">Cruscotto</button>
+          <button class="dock-btn" id="btnKpi" title="KPI con range e valutazione (Alt+7)">KPI</button>
+          <button class="dock-btn" id="btnCrm" title="CRM: contatti, lead e clienti (Alt+8)">CRM</button>
+          <button class="dock-btn ecom-only hidden" id="btnShip" title="Ordini e spedizioni (Alt+9)">Spedizioni</button>
+          <button class="dock-btn ecom-only hidden" id="btnSite" title="Lo store: checklist, piattaforma, audit">Sito</button>
           <button class="dock-btn" id="btnNetwork" title="La rete: reparti, skill, agenti, API e MCP (Alt+3)">Rete</button>
           <button class="dock-btn" id="btnRoutines" title="Routine: quello che Neo fa da solo a orari fissi (Alt+5)">Routine</button>
           <button class="dock-btn strix-btn" id="btnStrix" title="Strix: test di sicurezza del brand attivo (Alt+6)">
@@ -102,6 +106,55 @@
       <button class="dock-btn icon" id="strixClose" aria-label="Chiudi">✕</button>
     </header>
     <div class="dash-body" id="strixBody"></div>
+  </section>
+
+  <!-- KPI -->
+  <section class="dash hidden" id="kpiSpace" role="dialog" aria-modal="true" aria-label="KPI">
+    <header class="dash-head">
+      <div class="dash-title"><h2>KPI</h2><p id="kpiSub"></p></div>
+      <div class="seg" id="kpiScope"></div>
+      <div class="seg" id="kpiPeriod"></div>
+      <button class="dock-btn icon" id="kpiClose" aria-label="Chiudi">✕</button>
+    </header>
+    <div class="dash-body" id="kpiBody"></div>
+  </section>
+
+  <!-- CRM -->
+  <section class="dash hidden" id="crmSpace" role="dialog" aria-modal="true" aria-label="CRM">
+    <header class="dash-head">
+      <div class="dash-title"><h2>CRM</h2><p id="crmSub"></p></div>
+      <div class="seg" id="crmScope"></div>
+      <input class="ops-search" id="crmSearch" placeholder="Cerca nome, email, tag…" aria-label="Cerca nel CRM">
+      <button class="cmd-btn small" id="crmNew">Nuovo contatto</button>
+      <button class="cmd-btn small ghost" id="crmImp">Importa CSV</button>
+      <button class="cmd-btn small ghost" id="crmExp">Esporta</button>
+      <button class="dock-btn icon" id="crmClose" aria-label="Chiudi">✕</button>
+    </header>
+    <div class="dash-body" id="crmBody"></div>
+  </section>
+
+  <!-- Spedizioni -->
+  <section class="dash hidden" id="shipSpace" role="dialog" aria-modal="true" aria-label="Spedizioni">
+    <header class="dash-head">
+      <div class="dash-title"><h2>Spedizioni</h2><p id="shipSub"></p></div>
+      <div class="seg" id="shipScope"></div>
+      <button class="cmd-btn small" id="shipNew">Nuovo ordine</button>
+      <button class="cmd-btn small ghost" id="shipImp">Importa da Shopify</button>
+      <button class="cmd-btn small ghost" id="shipSet">Soglie</button>
+      <button class="dock-btn icon" id="shipClose" aria-label="Chiudi">✕</button>
+    </header>
+    <div class="ops-bar"><div class="seg" id="shipFilter"></div><input class="ops-search" id="shipSearch" placeholder="Cerca ordine, cliente, tracking…" aria-label="Cerca negli ordini"></div>
+    <div class="dash-body" id="shipBody"></div>
+  </section>
+
+  <!-- Sito -->
+  <section class="dash hidden" id="siteSpace" role="dialog" aria-modal="true" aria-label="Sito">
+    <header class="dash-head">
+      <div class="dash-title"><h2>Sito</h2><p id="siteSub"></p></div>
+      <div class="seg" id="siteScope"></div>
+      <button class="dock-btn icon" id="siteClose" aria-label="Chiudi">✕</button>
+    </header>
+    <div class="dash-body" id="siteBody"></div>
   </section>
 
   <!-- Tutti i comandi -->
@@ -157,6 +210,7 @@
   <script src="/static/dashboard.js"></script>
   <script src="/static/extra.js"></script>
   <script src="/static/strix.js"></script>
+  <script src="/static/ops.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

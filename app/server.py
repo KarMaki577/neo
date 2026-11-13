@@ -26,6 +26,11 @@ from .desktop import create_shortcuts
 from .network import build_network
 from .routines import Routines, git_backup
 from .watcher import Watcher
+from . import crm as crm_mod
+from . import ecommerce as ecom
+from . import kpi as kpi_mod
+from . import mondi
+from .mondi import ECOMMERCE, is_hub
 from .store import HUB, Store
 from .voice import stt, tts
 from .voice import wakeword as ww
@@ -58,6 +63,9 @@ class AppState:
             self.store.brand_dir(self.active_brand)
         except ValueError:
             self.active_brand = HUB
+        if not is_hub(self.active_brand) and not (self.store.brand_dir(self.active_brand) / "stato.yaml").exists():
+            self.active_brand = HUB
+        self.mondo = self.store.tipo_of(self.active_brand)
         self.strix = StrixRunner(cfg, self.store, bus.publish, self._read_prefs, self.save_prefs, self.routines.enqueue)
         self.apply_extensions()
 
@@ -130,6 +138,28 @@ class AppState:
         if self.listener:
             self.listener.stop()
 
+    def set_active(self, slug: str) -> None:
+        """Brand attivo; il mondo segue il brand e ogni mondo ricorda l'ultimo brand aperto."""
+        self.active_brand = slug
+        self.mondo = self.store.tipo_of(slug)
+        per = dict(self._read_prefs().get("brand_per_mondo") or {})
+        per[self.mondo] = slug
+        self.save_prefs(brand_attivo=slug, brand_per_mondo=per)
+
+    def set_mondo(self, mid: str) -> str:
+        if mid not in mondi.MONDI:
+            raise ValueError("Mondo sconosciuto")
+        last = (self._read_prefs().get("brand_per_mondo") or {}).get(mid)
+        slug = mondi.hub_of(mid)
+        if last and not is_hub(last):
+            try:
+                if (self.store.brand_dir(last) / "stato.yaml").exists() and self.store.tipo_of(last) == mid:
+                    slug = last
+            except ValueError:
+                pass
+        self.set_active(slug)
+        return slug
+
     def snapshot(self) -> dict:
         brands = self.store.list_brands()
         return {
@@ -137,6 +167,8 @@ class AppState:
             "nome": self.cfg.nome,
             "utente": self.cfg.utente,
             "brand_attivo": self.active_brand,
+            "mondo": self.mondo,
+            "mondi": mondi.public(),
             "brands": brands,
             "fasi": self.cfg.fasi,
             "task": self.store.all_tasks(),
@@ -163,7 +195,7 @@ class AppState:
     def save_inbox_file(self, slug: str, name: str, content: bytes) -> str:
         import re
         import time
-        if slug == HUB:
+        if is_hub(slug):
             raise ValueError("Scegli prima un brand: i numeri appartengono a un brand.")
         safe = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name or "file").name).strip("-.") or "file"
         if not safe.lower().endswith(self.INBOX_EXT):
@@ -188,6 +220,18 @@ class AppState:
                 return ""
             names = ", ".join(p.name for p in taken)
             base = f"brands/{slug}/09-crescita"
+            if self.store.tipo_of(slug) == ECOMMERCE:
+                cols = ",".join(["data"] + [c["id"] for c in mondi.mondo(ECOMMERCE)["colonne"]] + ["nota"])
+                return (
+                    f"Ci sono nuovi file da leggere in {base}/inbox/: {names}. Sono screenshot o esportazioni dello store "
+                    "(Shopify, Gestione inserzioni Meta, TikTok Ads, corrieri). Aprili uno per uno con Read (anche le immagini), "
+                    f"estrai i numeri e il giorno o il periodo a cui si riferiscono e aggiorna {base}/metriche.csv: una riga per giorno, "
+                    f"intestazione esatta `{cols}`, data AAAA-MM-GG; se il giorno esiste già aggiorna quella riga senza duplicarla. "
+                    "Se un file riporta solo il totale di un periodo scrivilo sull'ultimo giorno con `nota` = 'totale N giorni'. "
+                    "Se è un export di ordini, aggiungi gli ordini nuovi a brands/" + slug + "/07-spedizioni/ordini.json seguendo il "
+                    "formato descritto nel manuale. Non stimare e non inventare: ciò che non si legge resta vuoto. Alla fine elenca "
+                    "in breve cosa hai registrato e cosa non era leggibile."
+                )
             return (
                 f"Ci sono nuovi file da leggere in {base}/inbox/: {names}. Sono screenshot o esportazioni con i numeri "
                 "dell'account o delle vendite. Aprili uno per uno con Read (anche le immagini), estrai i numeri e il giorno o "
@@ -295,26 +339,34 @@ def create_app(cfg: Config | None = None) -> Starlette:
         if request.method == "GET":
             return JSONResponse(state.store.list_brands())
         body = await request.json()
+        tipo = body.get("tipo") if body.get("tipo") in mondi.MONDI else state.mondo
         try:
-            info = await asyncio.to_thread(state.store.create_brand, str(body.get("nome") or ""))
+            info = await asyncio.to_thread(state.store.create_brand, str(body.get("nome") or ""), tipo)
         except ValueError as exc:
             return _err(str(exc))
-        state.active_brand = info["slug"]
-        state.save_prefs(brand_attivo=info["slug"])
+        state.set_active(info["slug"])
         bus.publish("state_changed", brand=info["slug"])
         return JSONResponse(info)
 
     async def api_active(request: Request):
         body = await request.json()
-        brand = body.get("brand") or HUB
+        brand = body.get("brand") or mondi.hub_of(state.mondo)
         try:
             state.store.brand_dir(brand)
         except ValueError as exc:
             return _err(str(exc))
-        state.active_brand = brand
-        state.save_prefs(brand_attivo=brand)
+        state.set_active(brand)
         bus.publish("state_changed", brand=brand)
-        return JSONResponse({"brand_attivo": brand})
+        return JSONResponse({"brand_attivo": brand, "mondo": state.mondo})
+
+    async def api_world(request: Request):
+        body = await request.json()
+        try:
+            slug = state.set_mondo(str(body.get("mondo") or ""))
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("state_changed", brand=slug)
+        return JSONResponse({"brand_attivo": slug, "mondo": state.mondo})
 
     async def api_mode(request: Request):
         body = await request.json()
@@ -429,9 +481,10 @@ def create_app(cfg: Config | None = None) -> Starlette:
         return JSONResponse({"ok": True})
 
     async def api_brief(_request: Request):
+        m = mondi.mondo(state.mondo)
         try:
-            run_id = state.brain.start(HUB, "Usa la skill 'oggi' e preparami il brief del giorno per tutti i brand.",
-                                       via="testo")
+            run_id = state.brain.start(m["hub"], f"Usa la skill '{m['skill_brief']}' e preparami il brief del giorno per tutti i brand "
+                                       f"del mondo {m['nome']}.", via="testo")
         except RuntimeError as exc:
             return _err(str(exc), 409)
         state.save_prefs(ultimo_brief=date.today().isoformat())
@@ -439,7 +492,7 @@ def create_app(cfg: Config | None = None) -> Starlette:
 
     async def api_network(_request: Request):
         data = await asyncio.to_thread(build_network, cfg, state.store, state.brain.ready, state.routines.list(),
-                                       prefs=state._read_prefs())
+                                       prefs=state._read_prefs(), mondo=state.mondo)
         return JSONResponse(data)
 
     async def api_dashboard(request: Request):
@@ -456,14 +509,14 @@ def create_app(cfg: Config | None = None) -> Starlette:
     async def api_metrics(request: Request):
         body = await request.json()
         brand = body.get("brand") or state.active_brand
-        if brand == HUB:
+        if is_hub(brand):
             return _err("Scegli un brand: i numeri appartengono a un brand.")
         try:
             day = date.fromisoformat(str(body.get("data") or date.today().isoformat()))
             if day > date.today():
                 return _err("La data è nel futuro")
             path = state.store.brand_dir(brand) / "09-crescita" / "metriche.csv"
-            saved = await asyncio.to_thread(upsert_metrics, path, day, body.get("valori") or {})
+            saved = await asyncio.to_thread(upsert_metrics, path, day, body.get("valori") or {}, state.store.tipo_of(brand))
         except ValueError as exc:
             return _err(str(exc))
         bus.publish("data_changed")
@@ -524,7 +577,7 @@ def create_app(cfg: Config | None = None) -> Starlette:
 
     async def api_activity(request: Request):
         brand = request.query_params.get("brand")
-        return JSONResponse({"voci": state.activity.recent(40, brand if brand and brand != HUB else None),
+        return JSONResponse({"voci": state.activity.recent(40, brand if brand and not is_hub(brand) else None),
                              "motore": state.activity.summary()})
 
     async def api_backup(_request: Request):
@@ -544,9 +597,34 @@ def create_app(cfg: Config | None = None) -> Starlette:
         brand = request.query_params.get("brand") or state.active_brand
         try:
             data = await asyncio.to_thread(state.store.overview, brand)
+            await asyncio.to_thread(_enrich_overview, data, brand)
         except ValueError as exc:
             return _err(str(exc))
         return JSONResponse(data)
+
+    def _enrich_overview(data: dict, brand: str) -> None:
+        """Aggiunge alla panoramica i riepiloghi di CRM, spedizioni e il voto dei KPI (best effort)."""
+        from datetime import date as _d
+        today = _d.today()
+        tipo = data.get("mondo") or state.store.tipo_of(brand)
+        slugs = [b["slug"] for b in data["brands"]] if data.get("tipo") == "hub" else [brand]
+        try:
+            data["crm"] = crm_mod.summary_many(state.store, slugs, tipo, today)
+        except Exception:  # noqa: BLE001
+            data["crm"] = None
+        if tipo == ECOMMERCE:
+            try:
+                data["spedizioni"] = ecom.orders_summary_many(state.store, slugs, today)
+            except Exception:  # noqa: BLE001
+                data["spedizioni"] = None
+        try:
+            k = kpi_mod.build_kpi(state.store, brand, 7)
+            v = k["valutazione"]
+            data["kpi"] = {"punteggio": v.get("punteggio"), "voto": v.get("voto"), "simbolo": v.get("simbolo"),
+                           "collo": next((x["nome"] for x in k["kpi"] if x["id"] == v.get("collo")), None), "testo": v.get("testo"), "critici": [x["nome"] for x in k["kpi"] if x["stato"] == "critico"][:4],
+                           "conteggio": {s: sum(1 for x in k["kpi"] if x["stato"] == s) for s in ("eccellente", "buono", "attenzione", "critico", "attesa")}}
+        except Exception:  # noqa: BLE001
+            data["kpi"] = None
 
     def _git(*args: str, timeout: int = 60) -> tuple[int, str]:
         import subprocess
@@ -679,6 +757,144 @@ def create_app(cfg: Config | None = None) -> Starlette:
             return JSONResponse({"ok": True})
         return JSONResponse({"ok": False, "cartella": str(path)})
 
+    # ------------------------------------------------------------- KPI
+    def _scope(request: Request) -> str:
+        brand = request.query_params.get("brand") or state.active_brand
+        state.store.brand_dir(brand)
+        if not is_hub(brand) and not (state.store.brand_dir(brand) / "stato.yaml").exists():
+            raise ValueError("Brand non trovato")
+        return brand
+
+    async def api_kpi(request: Request):
+        try:
+            brand = _scope(request)
+            giorni = int(request.query_params.get("giorni") or 7)
+            return JSONResponse(await asyncio.to_thread(kpi_mod.build_kpi, state.store, brand, giorni))
+        except ValueError as exc:
+            return _err(str(exc))
+
+    async def api_kpi_range(request: Request):
+        body = await request.json()
+        brand = body.get("brand") or state.active_brand
+        try:
+            await asyncio.to_thread(kpi_mod.save_range, state.store, brand, str(body.get("id") or ""), body.get("min"), body.get("max"))
+            data = await asyncio.to_thread(kpi_mod.build_kpi, state.store, brand, int(body.get("giorni") or 7))
+        except ValueError as exc:
+            return _err(str(exc))
+        return JSONResponse(data)
+
+    # ------------------------------------------------------------- CRM
+    async def api_crm(request: Request):
+        if request.method == "GET":
+            try:
+                return JSONResponse(await asyncio.to_thread(crm_mod.board, state.store, _scope(request)))
+            except ValueError as exc:
+                return _err(str(exc))
+        body = await request.json()
+        try:
+            c = await asyncio.to_thread(crm_mod.add, state.store, body.get("brand") or state.active_brand, body)
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("crm_changed", brand=body.get("brand"))
+        return JSONResponse(c)
+
+    async def api_crm_item(request: Request):
+        brand, cid = request.path_params["brand"], request.path_params["cid"]
+        try:
+            if request.method == "DELETE":
+                ok = await asyncio.to_thread(crm_mod.delete, state.store, brand, cid)
+                res = {"ok": ok}
+            else:
+                c = await asyncio.to_thread(crm_mod.update, state.store, brand, cid, await request.json())
+                if c is None:
+                    return _err("Contatto non trovato", 404)
+                res = c
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("crm_changed", brand=brand)
+        return JSONResponse(res)
+
+    async def api_crm_import(request: Request):
+        brand = request.query_params.get("brand") or state.active_brand
+        text = (await request.body()).decode("utf-8-sig", errors="replace")
+        try:
+            res = await asyncio.to_thread(crm_mod.import_csv, state.store, brand, text, request.query_params.get("stadio"))
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("crm_changed", brand=brand)
+        return JSONResponse(res)
+
+    async def api_crm_export(request: Request):
+        brand = request.query_params.get("brand") or state.active_brand
+        try:
+            text = await asyncio.to_thread(crm_mod.export_csv, state.store, brand)
+        except ValueError as exc:
+            return _err(str(exc))
+        return Response("\ufeff" + text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="crm-{brand}.csv"'})
+
+    # ------------------------------------------------------------- e-commerce: spedizioni e sito
+    async def api_orders(request: Request):
+        if request.method == "GET":
+            try:
+                return JSONResponse(await asyncio.to_thread(ecom.shipments_board, state.store, _scope(request)))
+            except ValueError as exc:
+                return _err(str(exc))
+        body = await request.json()
+        brand = body.get("brand") or state.active_brand
+        try:
+            o = await asyncio.to_thread(ecom.add_order, state.store, brand, body)
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("orders_changed", brand=brand)
+        return JSONResponse(o)
+
+    async def api_order_item(request: Request):
+        brand, oid = request.path_params["brand"], request.path_params["oid"]
+        try:
+            if request.method == "DELETE":
+                res = {"ok": await asyncio.to_thread(ecom.delete_order, state.store, brand, oid)}
+            else:
+                o = await asyncio.to_thread(ecom.update_order, state.store, brand, oid, await request.json())
+                if o is None:
+                    return _err("Ordine non trovato", 404)
+                res = o
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("orders_changed", brand=brand)
+        return JSONResponse(res)
+
+    async def api_orders_import(request: Request):
+        brand = request.query_params.get("brand") or state.active_brand
+        text = (await request.body()).decode("utf-8-sig", errors="replace")
+        try:
+            res = await asyncio.to_thread(ecom.import_orders, state.store, brand, text)
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("orders_changed", brand=brand)
+        return JSONResponse(res)
+
+    async def api_orders_settings(request: Request):
+        body = await request.json()
+        brand = body.get("brand") or state.active_brand
+        try:
+            await asyncio.to_thread(ecom.save_settings, state.store, brand, body)
+            return JSONResponse(await asyncio.to_thread(ecom.shipments_board, state.store, brand))
+        except ValueError as exc:
+            return _err(str(exc))
+
+    async def api_site(request: Request):
+        try:
+            if request.method == "GET":
+                return JSONResponse(await asyncio.to_thread(ecom.site, state.store, _scope(request)))
+            body = await request.json()
+            brand = body.get("brand") or state.active_brand
+            data = await asyncio.to_thread(ecom.save_site, state.store, brand, body)
+        except ValueError as exc:
+            return _err(str(exc))
+        bus.publish("state_changed", brand=brand)
+        return JSONResponse(data)
+
     async def on_startup():
         bus.bind_loop(asyncio.get_running_loop())
         v = cfg.voce
@@ -742,6 +958,18 @@ def create_app(cfg: Config | None = None) -> Starlette:
         Route("/api/strix/ferma", api_strix_stop, methods=["POST"]),
         Route("/api/strix/impostazioni", api_strix_settings, methods=["POST"]),
         Route("/api/apri-percorso", api_open_path, methods=["POST"]),
+        Route("/api/mondo", api_world, methods=["POST"]),
+        Route("/api/kpi", api_kpi),
+        Route("/api/kpi/range", api_kpi_range, methods=["POST"]),
+        Route("/api/crm", api_crm, methods=["GET", "POST"]),
+        Route("/api/crm/importa", api_crm_import, methods=["POST"]),
+        Route("/api/crm/esporta", api_crm_export),
+        Route("/api/crm/{brand}/{cid}", api_crm_item, methods=["PATCH", "DELETE"]),
+        Route("/api/spedizioni", api_orders, methods=["GET", "POST"]),
+        Route("/api/spedizioni/importa", api_orders_import, methods=["POST"]),
+        Route("/api/spedizioni/impostazioni", api_orders_settings, methods=["POST"]),
+        Route("/api/spedizioni/{brand}/{oid}", api_order_item, methods=["PATCH", "DELETE"]),
+        Route("/api/sito", api_site, methods=["GET", "POST"]),
         Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),
     ]
     @contextlib.asynccontextmanager

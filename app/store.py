@@ -17,8 +17,9 @@ from typing import Any
 import yaml
 
 from .config import Config
+from .mondi import DIGITALE, ECOMMERCE, FASI_ECOMMERCE, HUB, HUB_ECOM, METRICHE_DIGITALE, is_hub, mondo
 
-HUB = "hub"  # conversazione generale, non legata a un brand
+# HUB = conversazione generale dei prodotti digitali; HUB_ECOM = quella dell'e-commerce
 _lock = threading.RLock()
 
 STATI_VALIDI = ("da_fare", "in_corso", "fatto")
@@ -74,9 +75,10 @@ class Store:
                         shutil.copy2(src, dst)
             self.sync_skills()
             (self.ws / "brands").mkdir(exist_ok=True)
-            hub_tasks = self.ws / "hub" / "task.json"
-            if not hub_tasks.exists():
-                _write_json(hub_tasks, [])
+            for hub in (HUB, HUB_ECOM):
+                hub_tasks = self.ws / hub / "task.json"
+                if not hub_tasks.exists():
+                    _write_json(hub_tasks, [])
 
     def _skill_files(self) -> list[Path]:
         tpl = self.cfg.template_dir
@@ -140,37 +142,59 @@ class Store:
 
     # ----------------------------------------------------------------- brand
     def brand_dir(self, slug: str) -> Path:
-        if slug == HUB:
-            return self.ws / "hub"
+        if is_hub(slug):
+            return self.ws / slug
         if not re.fullmatch(r"[a-z0-9-]{1,40}", slug or "") or slug.startswith("_"):
             raise ValueError("Nome brand non valido")
         return self.ws / "brands" / slug
 
-    def list_brands(self) -> list[dict]:
+    def fasi_for(self, tipo: str) -> list[dict]:
+        return FASI_ECOMMERCE if tipo == ECOMMERCE else [{**f, "skill": f.get("skill", f["id"])} for f in self.cfg.fasi]
+
+    def tipo_of(self, slug: str) -> str:
+        """Il mondo di un brand (o di un hub)."""
+        if slug == HUB_ECOM:
+            return ECOMMERCE
+        if slug == HUB:
+            return DIGITALE
+        return ECOMMERCE if self.read_stato(slug).get("tipo") == ECOMMERCE else DIGITALE
+
+    def metrics_path(self, slug: str) -> Path:
+        return self.brand_dir(slug) / "09-crescita" / "metriche.csv"
+
+    def read_brand_metrics(self, slug: str, today: date | None = None) -> dict:
+        return read_metrics(self.metrics_path(slug), today, mondo(self.tipo_of(slug))["metriche"])
+
+    def list_brands(self, tipo: str | None = None) -> list[dict]:
         out = []
         base = self.ws / "brands"
         if not base.exists():
             return out
         for d in sorted(base.iterdir()):
             if d.is_dir() and not d.name.startswith("_") and (d / "stato.yaml").exists():
-                out.append(self.brand_info(d.name))
+                info = self.brand_info(d.name)
+                if tipo is None or info["tipo"] == tipo:
+                    out.append(info)
         return out
 
     def brand_info(self, slug: str) -> dict:
         d = self.brand_dir(slug)
         stato = self.read_stato(slug)
-        fasi_cfg = self.cfg.fasi
+        tipo = ECOMMERCE if stato.get("tipo") == ECOMMERCE else DIGITALE
+        fasi_cfg = self.fasi_for(tipo)
         fasi = []
         for f in fasi_cfg:
             s = (stato.get("fasi") or {}).get(f["id"]) or {}
             st = s.get("stato") if s.get("stato") in STATI_VALIDI else "da_fare"
-            fasi.append({"id": f["id"], "nome": f["nome"], "stato": st, "nota": s.get("nota", "")})
+            fasi.append({"id": f["id"], "nome": f["nome"], "stato": st, "nota": s.get("nota", ""), "skill": f.get("skill", f["id"])})
         fatte = sum(1 for f in fasi if f["stato"] == "fatto")
         return {
             "slug": slug,
             "nome": stato.get("nome") or slug,
+            "tipo": tipo,
             "nicchia": stato.get("nicchia") or "",
             "handle": stato.get("handle") or "",
+            "sito": stato.get("sito") or "",
             "fase_corrente": stato.get("fase_corrente") or (fasi[0]["id"] if fasi else ""),
             "fasi": fasi,
             "progresso": round(100 * fatte / len(fasi)) if fasi else 0,
@@ -188,7 +212,7 @@ class Store:
 
     def set_goal(self, slug: str, etichetta: str, metrica: str, target: Any) -> dict | None:
         """Imposta (o toglie, con target vuoto) l'obiettivo principale del brand in stato.yaml."""
-        if slug == HUB:
+        if is_hub(slug):
             raise ValueError("L'obiettivo si imposta su un brand")
         path = self.brand_dir(slug) / "stato.yaml"
         with _lock:
@@ -199,7 +223,7 @@ class Store:
                 stato.pop("obiettivo", None)
                 goal = None
             else:
-                if metrica not in METRICHE:
+                if metrica not in mondo(self.tipo_of(slug))["metriche"]:
                     raise ValueError("Metrica non valida")
                 value = float(target) if isinstance(target, (int, float)) else _num(str(target))
                 if value is None:
@@ -212,35 +236,42 @@ class Store:
                 yaml.safe_dump(stato, fh, allow_unicode=True, sort_keys=False)
         return goal
 
-    def create_brand(self, nome: str) -> dict:
+    def create_brand(self, nome: str, tipo: str = DIGITALE) -> dict:
         nome = (nome or "").strip()
         if not nome:
             raise ValueError("Dai un nome al brand (anche provvisorio)")
+        tipo = ECOMMERCE if tipo == ECOMMERCE else DIGITALE
+        fasi = self.fasi_for(tipo)
         with _lock:
             slug = base = slugify(nome)
             n = 2
-            while (self.ws / "brands" / slug).exists():
+            while (self.ws / "brands" / slug).exists() or is_hub(slug):
                 slug, n = f"{base}-{n}", n + 1
             d = self.ws / "brands" / slug
-            tpl = self.ws / "brands" / "_modello"
+            modello = "_modello-ecom" if tipo == ECOMMERCE else "_modello"
+            tpl = self.ws / "brands" / modello
             if not tpl.exists():
-                tpl = self.cfg.template_dir / "brands" / "_modello"
+                tpl = self.cfg.template_dir / "brands" / modello
             shutil.copytree(tpl, d)
-            for f in self.cfg.fasi:
+            for f in fasi:
                 (d / f["cartella"]).mkdir(exist_ok=True)
             stato = {
                 "nome": nome,
                 "slug": slug,
+                "tipo": tipo,
                 "creato": date.today().isoformat(),
                 "nicchia": "",
                 "handle": "",
-                "fase_corrente": self.cfg.fasi[0]["id"] if self.cfg.fasi else "",
-                "fasi": {f["id"]: {"stato": "da_fare", "nota": ""} for f in self.cfg.fasi},
+                "fase_corrente": fasi[0]["id"] if fasi else "",
+                "fasi": {f["id"]: {"stato": "da_fare", "nota": ""} for f in fasi},
             }
+            if tipo == ECOMMERCE:
+                stato["sito"] = ""
             with open(d / "stato.yaml", "w", encoding="utf-8") as fh:
                 yaml.safe_dump(stato, fh, allow_unicode=True, sort_keys=False)
             _write_json(d / "task.json", [])
-            self._setup_creative_vault(slug)
+            if tipo == DIGITALE:
+                self._setup_creative_vault(slug)
         return self.brand_info(slug)
 
     def _setup_creative_vault(self, slug: str) -> None:
@@ -266,7 +297,7 @@ class Store:
 
     def all_tasks(self) -> list[dict]:
         out = []
-        for slug in [HUB] + [b["slug"] for b in self.list_brands()]:
+        for slug in [HUB, HUB_ECOM] + [b["slug"] for b in self.list_brands()]:
             for t in self.list_tasks(slug):
                 out.append({**t, "brand": slug})
         return out
@@ -338,19 +369,21 @@ class Store:
             _write_json(self.data / "sessioni.json", sessions)
 
     def overview(self, slug: str) -> dict:
-        """Dati per la vista Panoramica: un brand oppure (slug=hub) tutti i brand."""
+        """Dati per la plancia: un brand oppure (slug = hub del mondo) tutti i brand di quel mondo."""
         today = date.today().isoformat()
-        if slug == HUB:
-            brands = self.list_brands()
+        tipo = self.tipo_of(slug)
+        m_def = mondo(tipo)
+        if is_hub(slug):
+            brands = self.list_brands(tipo)
             for b in brands:
                 tasks = self.list_tasks(b["slug"])
                 b["task_aperti"] = sum(1 for t in tasks if not t.get("fatto"))
-                b["contenuti_oggi"] = (self.brand_dir(b["slug"]) / "07-contenuti" / today).is_dir()
+                b["contenuti_oggi"] = (self.brand_dir(b["slug"]) / m_def["cartella_contenuti"] / today).is_dir()
             totali: dict[str, float] = {}
             precedenti: dict[str, float] = {}
             serie: list[dict] = []
             for b in brands:
-                m = read_metrics(self.brand_dir(b["slug"]) / "09-crescita" / "metriche.csv")
+                m = self.read_brand_metrics(b["slug"])
                 b["metriche7"] = m["ultimi7"]
                 for k, v in m["ultimi7"].items():
                     totali[k] = totali.get(k, 0) + v
@@ -363,28 +396,32 @@ class Store:
                         for k, v in p.items():
                             if k != "data":
                                 serie[i][k] = serie[i].get(k, 0) + v
-            brief = self.ws / "hub" / "brief" / f"{today}.md"
+            brief = self.ws / slug / "brief" / f"{today}.md"
+            hub_tasks = [t for t in self.all_tasks() if not t.get("fatto") and (t["brand"] == slug or t["brand"] in {b["slug"] for b in brands})]
             return {
                 "tipo": "hub",
+                "mondo": tipo,
                 "brands": brands,
-                "task": [t for t in self.all_tasks() if not t.get("fatto")][:12],
+                "task": hub_tasks[:12],
                 "brief_oggi": brief.read_text(encoding="utf-8", errors="replace") if brief.exists() else "",
-            "metriche": {"disponibili": bool(serie), "ultimi7": totali, "precedenti7": precedenti, "serie": serie,
-                         "colonne": sorted({k for p in serie for k in p if k != "data"})},
+                "metriche": {"disponibili": bool(serie), "ultimi7": totali, "precedenti7": precedenti, "serie": serie,
+                             "colonne": sorted({k for p in serie for k in p if k != "data"})},
             }
         d = self.brand_dir(slug)
         info = self.brand_info(slug)
         files = sorted(self.list_files(slug), key=lambda f: f["modificato"], reverse=True)
-        today_dir = d / "07-contenuti" / today
+        today_dir = d / m_def["cartella_contenuti"] / today
         contenuti = sorted(p.name for p in today_dir.iterdir() if p.is_file()) if today_dir.is_dir() else []
         return {
             "tipo": "brand",
+            "mondo": tipo,
             "brand": info,
             "task": self.list_tasks(slug),
-            "metriche": read_metrics(d / "09-crescita" / "metriche.csv"),
+            "metriche": self.read_brand_metrics(slug),
             "decisioni": read_decisions(d / "decisioni.md"),
             "recenti": [f for f in files if f["nome"] not in ("stato.yaml", "task.json")][:6],
             "contenuti_oggi": contenuti,
+            "cartella_contenuti": m_def["cartella_contenuti"],
             "oggi": today,
         }
 
@@ -418,15 +455,7 @@ class Store:
 
 
 # ------------------------------------------------------------------ panoramica
-METRICHE = {
-    "reach": ("reach", "copertura", "account raggiunti"),
-    "views": ("views", "visualizzazioni", "riproduzioni"),
-    "commenti_keyword": ("commenti keyword", "commenti_keyword", "keyword"),
-    "follow": ("follow", "nuovi follower", "follower"),
-    "iscritti": ("iscritti", "lead", "email"),
-    "vendite": ("vendite", "ordini"),
-    "ricavi": ("ricavi", "fatturato", "incasso"),
-}
+METRICHE = METRICHE_DIGITALE   # compatibilità: le metriche dei prodotti digitali
 
 
 def _num(value: str) -> float | None:
@@ -455,7 +484,7 @@ def _parse_date(value: str) -> date | None:
     return None
 
 
-def read_metrics(path: Path, today: date | None = None) -> dict:
+def read_metrics(path: Path, today: date | None = None, metriche: dict | None = None) -> dict:
     """Legge 09-crescita/metriche.csv (separatore , o ;) e restituisce totali ultimi 7 giorni, settimana prima e
     serie giornaliera degli ultimi 28 giorni. Colonne riconosciute anche con nomi diversi (vedi METRICHE)."""
     today = today or date.today()
@@ -478,8 +507,8 @@ def read_metrics(path: Path, today: date | None = None) -> dict:
         low = (name or "").strip().lower()
         if low in ("data", "date", "giorno"):
             date_col = name
-        for key, aliases in METRICHE.items():
-            if low in aliases and key not in cols:
+        for key, aliases in (metriche or METRICHE).items():
+            if (low in aliases or low == key) and key not in cols:
                 cols[key] = name
     if not date_col or not cols:
         return empty

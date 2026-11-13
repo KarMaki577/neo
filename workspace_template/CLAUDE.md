@@ -31,7 +31,10 @@ brands/<slug>/
   decisioni.md      ← registro delle decisioni prese insieme (data + decisione + perché)
   01-nicchia/ 02-ricerca/ 03-prodotto/ 04-offerta/ 05-funnel/
   06-account/ 07-contenuti/ 08-lancio/ 09-crescita/
+  crm.json          ← contatti, lead e clienti (formato nella skill `crm`)
+  kpi-range.json    ← range personalizzati dei KPI del brand (facoltativo)
 hub/                ← note generali, idee di nuovi brand, brief del giorno (hub/brief/AAAA-MM-GG.md)
+hub-ecom/           ← l'hub del mondo e-commerce (idee prodotto, brief e-com in hub-ecom/brief/)
 .claude/skills/     ← le procedure di ogni fase (usale!)
 ```
 
@@ -79,7 +82,44 @@ lettura più ragionevole, salva tutto su file, segnala in `task.json` ciò che r
 | 8 | Lancio | `lancio` | `08-lancio/piano-lancio.md` |
 | 9 | Analisi & miglioramento | `crescita` | `09-crescita/` (metriche, analisi, esperimenti) |
 
-Skill trasversali: `oggi` (brief del giorno su tutti i brand), `integrazioni` (ManyChat, Kit, Vercel, GitHub).
+Skill trasversali: `oggi` (brief del giorno su tutti i brand), `integrazioni` (ManyChat, Kit, Vercel, GitHub),
+`crm` (contatti, follow-up, segmenti).
+
+## I due mondi: digitale ed e-commerce
+Neo ha due modalità. Il campo `tipo` in `stato.yaml` dice a quale mondo appartiene un brand:
+`digitale` (prodotti digitali, il percorso qui sopra) oppure `ecommerce` (store fisico, la "controparte verde").
+Quando lui è nel mondo e-commerce lavora **solo** sugli store `tipo: ecommerce` e sull'hub `hub-ecom/`.
+
+### Percorso di uno store e-commerce
+```
+brands/<slug>/   (tipo: ecommerce)
+  stato.yaml  brand.md  task.json  decisioni.md  crm.json  kpi-range.json
+  01-prodotto/ 02-fornitori/ 03-sito/ (sito.json) 04-offerta/ 05-creativi/ 06-ads/
+  07-spedizioni/ (ordini.json, impostazioni.json) 08-assistenza/ 09-crescita/
+```
+| # | Fase | Skill | Output principale |
+|---|------|-------|-------------------|
+| 1 | Prodotto vincente | `ecom-prodotto` | `01-prodotto/AAAA-MM-GG-<prodotto>.md` |
+| 2 | Fornitori | `ecom-fornitori` | `02-fornitori/fornitori.md` |
+| 3 | Store | `ecom-sito` | `03-sito/sito.json`, audit |
+| 4 | Offerta & margini | `ecom-offerta` | `04-offerta/offerta.md` |
+| 5 | Creativi | `ecom-creativi` | `05-creativi/AAAA-MM-GG/`, `creativi.csv` |
+| 6 | Ads | `ecom-ads` | `06-ads/AAAA-MM-GG-report.md` |
+| 7 | Ordini & spedizioni | `ecom-spedizioni` | `07-spedizioni/ordini.json` |
+| 8 | Assistenza & resi | `ecom-assistenza` | `08-assistenza/macro.md` |
+| 9 | Analisi & scala | `ecom-crescita` | `09-crescita/` |
+
+Brief e-commerce: skill `ecom-oggi` → `hub-ecom/brief/AAAA-MM-GG.md`.
+Metriche e-commerce (`09-crescita/metriche.csv`):
+`data,sessioni,aggiunte_carrello,checkout,ordini,ricavi,spesa_ads,impressioni,click,cogs,costo_spedizioni,rimborsi,resi,nota`.
+Obiettivo dello store in `stato.yaml`: `obiettivo: { etichetta: "Ordini al mese", metrica: ordini, target: 300 }`
+(metrica: ordini | ricavi | sessioni | spesa_ads).
+
+### KPI con range
+Il pannello KPI valuta ogni indicatore rispetto a un range: ▲ eccellente (oltre il range nella direzione buona),
+● buono (nel range), ◐ attenzione, ✕ critico, ○ in attesa di dati. In fondo c'è una valutazione complessiva
+contestualizzata (punteggio, collo di bottiglia, priorità). Se lui chiede di cambiare un range scrivilo in
+`kpi-range.json` come `{"<id_kpi>": [min, max]}` e spiega l'effetto.
 
 ## Strumenti e agenti già installati sul PC
 - **Creative Strategist** (agente `creative-strategist`): per hook, copy delle ads, sezioni landing, email,

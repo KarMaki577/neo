@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config
+from .mondi import DIGITALE, ECOMMERCE, HUB_ECOM, is_hub
 from .store import Store
 from .voice import stt, tts
 from .voice import wakeword as ww
@@ -23,12 +24,36 @@ DEPARTMENTS: list[tuple[str, str, str, list[str]]] = [
     ("prodotto", "Prodotto", "Creazione del prodotto, offerta e prezzi", ["prodotto", "offerta"]),
     ("vendite", "Vendite", "Funnel, pagine di vendita, email e lancio", ["funnel", "lancio"]),
     ("contenuti", "Contenuti", "Account social e contenuti di ogni giorno", ["account", "contenuti"]),
-    ("analisi", "Analisi", "Numeri, esperimenti, brief del giorno", ["crescita", "oggi"]),
+    ("analisi", "Analisi & KPI", "Numeri, KPI con range, esperimenti, brief del giorno", ["crescita", "oggi"]),
+    ("clienti", "Clienti & CRM", "Lead, iscritti, clienti e follow-up", ["crm"]),
     ("integrazioni", "Integrazioni", "Collegamenti con servizi esterni", ["integrazioni"]),
     ("memoria", "Memoria", "Brand, documenti, decisioni e conoscenze", []),
     ("sensi", "Voce", "Ascolto e parola", []),
     ("automazioni", "Routine", "Quello che Neo fa da solo a orari fissi", []),
     ("strumenti", "Strumenti", "Come Neo agisce: web, file, comandi", []),
+]
+
+# la controparte verde: i reparti dell'e-commerce
+DEPARTMENTS_ECOM: list[tuple[str, str, str, list[str]]] = [
+    ("prodotto", "Prodotto & fornitori", "Ricerca prodotti vincenti, fornitori, campioni", ["ecom-prodotto", "ecom-fornitori"]),
+    ("store", "Store", "Sito, pagina prodotto, offerta, prezzi e margini", ["ecom-sito", "ecom-offerta"]),
+    ("marketing", "Marketing & ads", "Creativi, UGC, Meta / TikTok / Google Ads", ["ecom-creativi", "ecom-ads"]),
+    ("operazioni", "Ordini & spedizioni", "Evasione, corrieri, tracking, ritardi", ["ecom-spedizioni"]),
+    ("clienti", "Clienti & CRM", "Assistenza, resi, recensioni, clienti ricorrenti", ["ecom-assistenza", "crm"]),
+    ("analisi", "Analisi & KPI", "KPI con range, profitto, scala, brief del giorno", ["ecom-crescita", "ecom-oggi"]),
+    ("integrazioni", "Integrazioni", "Shopify, piattaforme ads, corrieri", ["integrazioni"]),
+    ("memoria", "Memoria", "Store, documenti, decisioni e conoscenze", []),
+    ("sensi", "Voce", "Ascolto e parola", []),
+    ("automazioni", "Routine", "Quello che Neo fa da solo a orari fissi", []),
+    ("strumenti", "Strumenti", "Come Neo agisce: web, file, comandi", []),
+]
+SERVICES_ECOM = [
+    ("shopify", "Shopify", "integrazioni", "SHOPIFY_ACCESS_TOKEN", "Ordini, prodotti e clienti dello store"),
+    ("meta_ads", "Meta Ads", "marketing", "META_ADS_TOKEN", "Campagne Facebook e Instagram"),
+    ("tiktok_ads", "TikTok Ads", "marketing", "TIKTOK_ADS_TOKEN", "Campagne TikTok"),
+    ("google_ads", "Google Ads", "marketing", "GOOGLE_ADS_TOKEN", "Search, Shopping e Performance Max"),
+    ("track17", "17TRACK", "operazioni", "TRACK17_API_KEY", "Tracking automatico delle spedizioni"),
+    ("klaviyo", "Klaviyo", "clienti", "KLAVIYO_API_KEY", "Email e SMS: carrello abbandonato, post-acquisto"),
 ]
 
 # servizi esterni: (id, nome, reparto, variabile .env, descrizione)
@@ -136,7 +161,10 @@ def _mcp_servers(ws: Path) -> list[str]:
 
 
 def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[dict] | None = None,
-                  files_per_brand: int = 24, prefs: dict | None = None) -> dict[str, Any]:
+                  files_per_brand: int = 24, prefs: dict | None = None, mondo: str = DIGITALE) -> dict[str, Any]:
+    ecom = mondo == ECOMMERCE
+    departments = DEPARTMENTS_ECOM if ecom else DEPARTMENTS
+    services = SERVICES_ECOM if ecom else SERVICES
     nodes: list[dict] = []
     edges: list[list[str]] = []
     ids: set[str] = set()
@@ -150,17 +178,20 @@ def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[d
             edges.append([parent, nid])
 
     ws = store.ws
-    add("core", cfg.nome, "core", "attivo" if brain_ready else "spento",
-        "Il cervello: Claude Code con il tuo abbonamento" if brain_ready else "Claude Code non trovato: vedi INSTALLA.md")
-    for dep_id, name, desc, _skills in DEPARTMENTS:
+    add("core", cfg.nome + (" e-com" if ecom else ""), "core", "attivo" if brain_ready else "spento",
+        ("Il cervello in modalità e-commerce: Claude Code con il tuo abbonamento" if ecom else "Il cervello: Claude Code con il tuo abbonamento")
+        if brain_ready else "Claude Code non trovato: vedi INSTALLA.md")
+    for dep_id, name, desc, _skills in departments:
         add(f"dep:{dep_id}", name, "reparto", "info", desc, "core")
 
-    # skill del workspace
+    # skill del workspace (ogni mondo vede le sue: le ecom-* solo nell'e-commerce)
     skills_dir = ws / ".claude" / "skills"
-    dep_of = {s: d for d, _n, _ds, ss in DEPARTMENTS for s in ss}
+    dep_of = {s: d for d, _n, _ds, ss in departments for s in ss}
     if skills_dir.is_dir():
         for d in sorted(skills_dir.iterdir()):
             if (d / "SKILL.md").exists():
+                if d.name.startswith("ecom-") != ecom and d.name not in ("crm", "integrazioni"):
+                    continue
                 dep = dep_of.get(d.name, "analisi")
                 add(f"skill:{d.name}", d.name, "skill", "attivo", _frontmatter_description(d / "SKILL.md"), f"dep:{dep}")
 
@@ -169,16 +200,16 @@ def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[d
     if gskills.is_dir():
         for d in sorted(gskills.iterdir()):
             if (d / "SKILL.md").exists():
-                dep = "contenuti" if "carousel" in d.name else "strumenti"
+                dep = ("marketing" if ecom else "contenuti") if "carousel" in d.name else "strumenti"
                 add(f"gskill:{d.name}", d.name, "skill", "attivo", _frontmatter_description(d / "SKILL.md"), f"dep:{dep}")
-    if "gskill:carousel-builder" not in ids:
+    if "gskill:carousel-builder" not in ids and not ecom:
         add("gskill:carousel-builder", "carousel-builder", "skill", "spento", "Caroselli Instagram: non trovato in ~/.claude/skills", "dep:contenuti")
     agents_dir = Path.home() / ".claude" / "agents"
     if agents_dir.is_dir():
         for f in sorted(agents_dir.glob("*.md")):
-            dep = "contenuti" if "creative" in f.stem else "strumenti"
+            dep = ("marketing" if ecom else "contenuti") if "creative" in f.stem else "strumenti"
             add(f"agent:{f.stem}", f.stem, "agente", "attivo", _frontmatter_description(f), f"dep:{dep}")
-    if "agent:creative-strategist" not in ids:
+    if "agent:creative-strategist" not in ids and not ecom:
         add("agent:creative-strategist", "creative-strategist", "agente", "spento", "Copywriter: non trovato in ~/.claude/agents", "dep:contenuti")
 
     # conoscenze (framework di marketing)
@@ -202,14 +233,17 @@ def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[d
     add("voice:tts", "Voce neurale", "voce", "attivo" if tts.available() else "spento", "La voce con cui ti risponde", "dep:sensi")
 
     # routine
+    ecom_targets = ("ecom_tutti", "ecom_operativi", HUB_ECOM)
     for r in routines or []:
+        if r.get("tipo") != "backup" and (r.get("bersaglio") in ecom_targets) != ecom:
+            continue
         when = f"alle {r.get('orario', '')}" + ("" if len(r.get("giorni") or []) == 7 else ", solo alcuni giorni")
         add(f"routine:{r['id']}", r["nome"], "routine", "attivo" if r.get("attiva") else "spento",
             f"{r.get('descrizione') or ''} ({when})".strip(), "dep:automazioni")
 
     # servizi esterni / API
     env = _env_keys(cfg.root / ".env")
-    for sid, name, dep, key, desc in SERVICES:
+    for sid, name, dep, key, desc in services:
         add(f"svc:{sid}", name, "api", "attivo" if env.get(key) else "spento",
             desc + ("" if env.get(key) else f" (da attivare: {key} nel file .env)"), f"dep:{dep}")
     git_ok = (cfg.root / ".git").exists()
@@ -236,8 +270,21 @@ def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[d
             stato, desc = "attivo", "Plugin di Claude Code attivo anche in Neo"
         add(f"plugin:{nome}", nome, "strumento", stato, desc, "dep:strumenti")
 
+    # dati di lavoro: CRM, KPI, ordini
+    brands_m = store.list_brands(ECOMMERCE if ecom else DIGITALE)
+    has_crm = any((store.brand_dir(b["slug"]) / "crm.json").exists() for b in brands_m)
+    add("data:crm", "CRM", "memoria", "attivo" if has_crm else "spento",
+        "Contatti e clienti di ogni brand (crm.json)" + ("" if has_crm else ": ancora vuoto"), "dep:clienti")
+    has_num = any(store.metrics_path(b["slug"]).exists() for b in brands_m)
+    add("data:kpi", "KPI", "memoria", "attivo" if has_num else "spento",
+        "KPI con range e valutazione" + ("" if has_num else ": in attesa dei primi numeri"), "dep:analisi")
+    if ecom:
+        has_orders = any((store.brand_dir(b["slug"]) / "07-spedizioni" / "ordini.json").exists() for b in brands_m)
+        add("data:ordini", "Spedizioni", "memoria", "attivo" if has_orders else "spento",
+            "Ordini, corrieri e tracking (07-spedizioni/ordini.json)" + ("" if has_orders else ": nessun ordine ancora"), "dep:operazioni")
+
     # brand e documenti
-    for b in store.list_brands():
+    for b in brands_m:
         bid = f"brand:{b['slug']}"
         add(bid, b["nome"], "brand", "attivo", b.get("nicchia") or "Nicchia da scegliere", "dep:memoria", progresso=b["progresso"])
         files = sorted(store.list_files(b["slug"]), key=lambda f: f["modificato"], reverse=True)

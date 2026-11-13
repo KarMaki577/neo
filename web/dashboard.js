@@ -138,6 +138,13 @@ function compareBlock(d) {
     </tbody></table><p class="muted" style="margin-top:8px">Numeri degli ultimi 7 giorni. Clicca un brand per aprire il suo cruscotto.</p>`;
 }
 
+function kpiDashBlock() {
+  const k = S.ov?.kpi;
+  if (!k) return `<p class="muted">Apri i KPI per la valutazione completa.</p><button class="tiny" data-act="kpi">Apri i KPI</button>`;
+  return `<div class="kpi-dash"><span class="sym big">${esc(k.simbolo || "○")}</span><div><b>${k.punteggio == null ? "—" : k.punteggio}/100 · ${esc(k.voto || "")}</b>
+    <p class="muted">${esc(k.testo || "")}</p></div></div><button class="tiny" data-act="kpi">Apri tutti i KPI con i range</button>`;
+}
+
 function missingBlock(d) {
   if (!d.mancanti.length) return `<p class="ok-line">Tutto collegato: i riquadri hanno dati aggiornati.</p>`;
   const act = { numeri: ["Registra i numeri", "numeri"], contenuti_csv: ["Chiedi a Neo", "contenuti_csv"], obiettivo: ["Imposta", "obiettivo"], nuovo_brand: ["Crea brand", "nuovo_brand"], apri_brand: ["", ""] };
@@ -177,12 +184,12 @@ function engineBlock(d) {
 // ------------------------------------------------------------------ disegno
 function renderDashboard() {
   const d = Dash.data; if (!d) return;
-  if (!d.kpi.find(k => k.id === Dash.metric)) Dash.metric = "vendite";
+  if (!d.kpi.find(k => k.id === Dash.metric)) Dash.metric = (d.kpi.find(k => k.id === (world().principale || "vendite")) || d.kpi[0]).id;
   const k = d.kpi.find(x => x.id === Dash.metric), dates = [...Array(28)].map((_, i) => { const x = new Date(d.oggi); x.setDate(x.getDate() - (27 - i)); return x.toISOString().slice(0, 10); });
   const isHub = d.tipo === "hub";
   $("#dashTitle").textContent = "Cruscotto";
   $("#dashSub").innerHTML = `<i class="live"></i>in diretta, aggiornato alle ${new Date().toLocaleTimeString("it-IT")}${d.ultimo_dato ? `, ultimi numeri del ${fmtDay(d.ultimo_dato)}` : ", nessun numero registrato"}`;
-  $("#dashScope").innerHTML = [["hub", "Tutti i brand"]].concat((S.st?.brands || []).map(b => [b.slug, b.nome]))
+  $("#dashScope").innerHTML = [[hubSlug(), isEcom() ? "Tutti gli store" : "Tutti i brand"]].concat(worldBrands().map(b => [b.slug, b.nome]))
     .map(([s, n]) => `<button class="${s === d.slug ? "on" : ""}" data-scope="${esc(s)}">${esc(n)}</button>`).join("");
   $("#dashPeriod").innerHTML = [7, 28].map(p => `<button class="${p === Dash.period ? "on" : ""}" data-period="${p}">${p} giorni</button>`).join("");
   $("#dashBody").innerHTML = `
@@ -191,11 +198,11 @@ function renderDashboard() {
       <section class="d-card c8"><h3>andamento <span>${esc(k.nome.toLowerCase())}, ultimi 28 giorni</span></h3><div class="chart-wrap">${bigChart(k, dates)}</div></section>
       <section class="d-card c4"><h3>imbuto <span>da chi ti vede a chi compra</span></h3>${funnelBlock(d)}</section>
       <section class="d-card c4"><h3>calendario <span>ultime 5 settimane</span></h3>${calendarBlock(d)}</section>
-      <section class="d-card c4"><h3>${isHub ? "confronto brand" : "percorso e obiettivo"}</h3>${isHub ? compareBlock(d) : journeyBlock(d)}</section>
+      <section class="d-card c4"><h3>${isHub ? (isEcom() ? "confronto store" : "confronto brand") : "percorso e obiettivo"}</h3>${isHub ? compareBlock(d) : journeyBlock(d)}</section>
       <section class="d-card c4"><h3>cosa manca <span>${d.mancanti.length || "niente"}</span></h3>${missingBlock(d)}
         <div class="dropzone" id="dashDrop"><b>Trascina qui uno screenshot degli insights</b><span>o un file con le vendite: Neo lo legge e aggiorna i numeri da solo.</span>
           <label class="tiny">Scegli un file<input type="file" id="dashFile" accept=".png,.jpg,.jpeg,.webp,.gif,.csv,.txt,.pdf" multiple hidden></label></div></section>
-      ${isHub ? "" : `<section class="d-card c6"><h3>contenuti migliori <span>per vendite e commenti</span></h3>${contentBlock(d)}</section>`}
+      ${isHub ? "" : isEcom() ? `<section class="d-card c6"><h3>valutazione kpi <span>7 giorni</span></h3>${kpiDashBlock()}</section>` : `<section class="d-card c6"><h3>contenuti migliori <span>per vendite e commenti</span></h3>${contentBlock(d)}</section>`}
       <section class="d-card ${isHub ? "c6" : "c3"}"><h3>attività <span>ultimi lavori</span></h3>${activityBlock(d)}</section>
       <section class="d-card ${isHub ? "c6" : "c3"}"><h3>motore <span>oggi</span></h3>${engineBlock(d)}</section>
     </div>`;
@@ -252,23 +259,25 @@ function dashAction(a) {
   else if (a === "obiettivo") openGoal();
   else if (a === "nuovo_brand") { closeDashboard(); newBrand(); }
   else if (a === "routine") openRoutines();
+  else if (a === "kpi") { closeDashboard(); openKpi(); }
   else if (a === "contenuti_csv") { closeDashboard(); send("Voglio registrare i risultati dei singoli contenuti pubblicati. Dimmi quali dati prendere da Instagram per ogni post e salvali in 09-crescita/contenuti.csv."); }
 }
 
 // ------------------------------------------------------------------ numeri: inserimento rapido e file
 function openNumbers() {
-  const brands = S.st?.brands || [];
-  if (!brands.length) { toast("Crea prima un brand: i numeri appartengono a un brand."); return; }
-  const cur = S.brand !== "hub" ? S.brand : brands[0].slug;
+  const brands = worldBrands();
+  if (!brands.length) { toast(isEcom() ? "Crea prima uno store: i numeri appartengono a uno store." : "Crea prima un brand: i numeri appartengono a un brand."); return; }
+  const cur = !isHub(S.brand) && brands.some(b => b.slug === S.brand) ? S.brand : brands[0].slug;
   const today = new Date().toLocaleDateString("sv-SE");
   const f = (id, label, hint) => `<label class="nf"><span>${label}<small>${hint}</small></span><input inputmode="decimal" data-k="${id}" placeholder="—"></label>`;
   sheet("Registra i numeri", `
-    <div class="nf-top"><label>Brand<select id="numBrand">${brands.map(b => `<option value="${esc(b.slug)}" ${b.slug === cur ? "selected" : ""}>${esc(b.nome)}</option>`).join("")}</select></label>
+    <div class="nf-top"><label>${isEcom() ? "Store" : "Brand"}<select id="numBrand">${brands.map(b => `<option value="${esc(b.slug)}" ${b.slug === cur ? "selected" : ""}>${esc(b.nome)}</option>`).join("")}</select></label>
       <label>Giorno<input type="date" id="numDate" value="${today}" max="${today}"></label></div>
     <div class="nf-grid">
+      ${(world().colonne || []).length ? world().colonne.map(c => f(c.id, c.nome, c.hint)).join("") : `
       ${f("reach", "Reach", "account raggiunti")}${f("views", "Views", "visualizzazioni")}
       ${f("commenti_keyword", "Commenti keyword", "chi ha scritto la parola")}${f("follow", "Nuovi follower", "guadagnati nel giorno")}
-      ${f("iscritti", "Iscritti", "email raccolte")}${f("vendite", "Vendite", "ordini")}${f("ricavi", "Ricavi €", "incasso")}
+      ${f("iscritti", "Iscritti", "email raccolte")}${f("vendite", "Vendite", "ordini")}${f("ricavi", "Ricavi €", "incasso")}`}
     </div>
     <p class="muted">Compila solo quello che hai: il resto resta in attesa. Se il giorno esiste già, viene aggiornato.</p>
     <div class="sys-actions"><button class="cmd-btn" id="numSave">Salva i numeri</button>
@@ -287,8 +296,8 @@ function openNumbers() {
 async function uploadNumbers(files, brand) {
   brand = brand || S.brand;
   if (!files.length) return;
-  if (brand === "hub") {
-    const brands = S.st?.brands || [];
+  if (isHub(brand)) {
+    const brands = worldBrands();
     if (brands.length === 1) brand = brands[0].slug;
     else { toast(brands.length ? "Apri prima il brand a cui appartengono questi numeri." : "Crea prima un brand.", "warn"); return; }
   }
@@ -303,10 +312,10 @@ async function uploadNumbers(files, brand) {
 }
 
 function openGoal() {
-  if (S.brand === "hub") { toast("L'obiettivo si imposta dentro un brand."); return; }
+  if (isHub(S.brand)) { toast(isEcom() ? "L'obiettivo si imposta dentro uno store." : "L'obiettivo si imposta dentro un brand."); return; }
   const g = brandInfo()?.obiettivo || {};
   sheet("Obiettivo principale", `<p class="muted" style="margin:0 0 10px">Il traguardo settimanale di ${esc(brandName(S.brand))}: è il numero grande al centro della plancia.</p>
-    <div class="nf-top"><label>Cosa misuri<select id="goalMetric">${["vendite", "ricavi", "iscritti", "commenti_keyword", "reach", "follow"].map(m => `<option value="${m}" ${g.metrica === m ? "selected" : ""}>${METRIC_LABEL[m]}</option>`).join("")}</select></label>
+    <div class="nf-top"><label>Cosa misuri<select id="goalMetric">${(world().obiettivi || ["vendite", "ricavi", "iscritti", "commenti_keyword", "reach", "follow"]).map(m => `<option value="${m}" ${g.metrica === m ? "selected" : ""}>${METRIC_LABEL[m]}</option>`).join("")}</select></label>
       <label>Traguardo in 7 giorni<input id="goalTarget" inputmode="decimal" value="${g.target ?? ""}" placeholder="es. 30"></label></div>
     <label class="nf" style="margin-top:10px"><span>Nome<small>come lo vuoi leggere</small></span><input id="goalName" value="${esc(g.etichetta || "")}" placeholder="es. Vendite a settimana"></label>
     <div class="sys-actions"><button class="cmd-btn" id="goalSave">Salva</button>${g.target ? `<button class="cmd-btn ghost small" id="goalDel">Togli l'obiettivo</button>` : ""}</div>`);

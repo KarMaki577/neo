@@ -30,7 +30,7 @@ function sevChips(c) {
 
 function renderStrix() {
   const d = Strix.data, run = d.in_corso, imp = d.impostazioni;
-  const bname = S.brand === "hub" ? "Generale" : brandName(S.brand);
+  const bname = isHub(S.brand) ? "Generale" : brandName(S.brand);
   const pronto = d.requisiti.every(r => r.ok);
   $("#strixSub").textContent = run ? `Test in corso su ${run.target} (${MODE_LABEL[run.modalita] || run.modalita})`
     : `Brand: ${bname}. Hacker AI che attaccano il sito o il codice e riportano solo problemi dimostrati.`;

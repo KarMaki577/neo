@@ -38,6 +38,7 @@ function bootSequence(st) {
     ["nucleo", c.pronto ? "online" : "non trovato", c.pronto],
     ["riconoscimento della voce", v.stt ? "pronto" : "da installare", v.stt],
     ["parola di attivazione", v.attivazione_accesa ? `«${(v.parole || [""])[0]}»` : "spenta", v.attivazione_accesa],
+    ["mondo", st?.mondo === "ecommerce" ? "e-commerce" : "prodotti digitali", true],
     ["brand", String((st?.brands || []).length), true],
     ["routine attive", String(st?.routine_attive ?? 0), true],
   ];
@@ -50,7 +51,8 @@ function bootSequence(st) {
 
 // ------------------------------------------------------------------ routine
 const DAY_LETTERS = ["L", "M", "M", "G", "V", "S", "D"];
-const TARGET_LABEL = { hub: "Tutti i brand insieme (Hub)", brand_operativi: "Ogni brand che sta già pubblicando", tutti: "Ogni brand" };
+const TARGET_LABEL = { hub: "Tutti i brand insieme (Hub)", brand_operativi: "Ogni brand che sta già pubblicando", tutti: "Ogni brand",
+  "hub-ecom": "Tutti gli store insieme (Hub e-com)", ecom_operativi: "Ogni store che sta già vendendo", ecom_tutti: "Ogni store" };
 const Rout = { open: false, items: [] };
 
 async function openRoutines() {
@@ -108,13 +110,14 @@ function renderRoutines() {
 }
 
 function newRoutine() {
-  const brands = S.st?.brands || [];
+  const brands = worldBrands();
+  const targets = isEcom() ? ["hub-ecom", "ecom_operativi", "ecom_tutti"] : ["hub", "brand_operativi", "tutti"];
   sheet("Nuova routine", `
     <label class="nf"><span>Nome</span><input id="nrName" placeholder="es. Idee Reel del lunedì"></label>
     <label class="nf" style="margin-top:10px;align-items:start"><span>Cosa deve fare Neo<small>scrivilo come glielo diresti</small></span>
       <textarea id="nrPrompt" rows="4" placeholder="es. Proponimi 5 idee di Reel per questa settimana partendo dai contenuti che hanno funzionato di più."></textarea></label>
     <div class="nf-top" style="margin-top:10px"><label>Su cosa<select id="nrTarget">
-        <option value="hub">${TARGET_LABEL.hub}</option><option value="brand_operativi">${TARGET_LABEL.brand_operativi}</option><option value="tutti">${TARGET_LABEL.tutti}</option>
+        ${targets.map(t => `<option value="${t}">${TARGET_LABEL[t]}</option>`).join("")}
         ${brands.map(b => `<option value="${esc(b.slug)}">Solo ${esc(b.nome)}</option>`).join("")}</select></label>
       <label>Orario<input type="time" id="nrTime" value="09:00"></label></div>
     <p class="muted">Parte tutti i giorni all'orario scelto (i giorni li cambi dopo, dalla scheda). Lavora in modalità guidata.</p>
@@ -139,21 +142,25 @@ function paletteCommands() {
     ["Archivio documenti", "vista", () => openArchive()],
     ["Routine", "vista", openRoutines],
     ["Strix: test di sicurezza", "vista", openStrix],
+    ["KPI con range e valutazione", "vista", openKpi],
+    ["CRM: contatti e clienti", "vista", openCrm],
+    ...(isEcom() ? [["Spedizioni e ordini", "vista", openShipments], ["Sito: checklist dello store", "vista", openSite]] : []),
+    [isEcom() ? "Passa a: Prodotti digitali" : "Passa a: E-commerce", "mondo", () => switchWorld(isEcom() ? "digitale" : "ecommerce")],
     ["Conversazione", "vista", () => { closeAllSpaces(); S.showStream = true; renderStreamVisibility(); }],
     ["Registra i numeri", "azione", openNumbers],
     ["Brief di oggi", "azione", brief],
-    ["Nuovo brand", "azione", newBrand],
+    [isEcom() ? "Nuovo store" : "Nuovo brand", "azione", newBrand],
     ["Backup su GitHub adesso", "azione", async () => { toast("Backup in corso…"); try { const r = await api("/api/backup", { json: {} }); toast(r.messaggio, r.ok ? "" : "warn"); blip(r.ok ? "ok" : "err"); } catch (e) { toast(e.message, "warn"); } }],
     [st.cervello.modalita === "autonomo" ? "Passa a modalità Guidata" : "Passa a modalità Autonoma", "azione", () => $("#btnMode").click()],
     ["Sistema e colori", "azione", systemSheet],
     ["Nuova conversazione", "azione", () => $("#btnNewChat").click()],
   ];
   if (b) {
-    cmds.push(["Imposta l'obiettivo del brand", "azione", openGoal]);
+    cmds.push([isEcom() ? "Imposta l'obiettivo dello store" : "Imposta l'obiettivo del brand", "azione", openGoal]);
     b.fasi.forEach(f => cmds.push([`Lavora su: ${f.nome}`, "skill", () => { closeAllSpaces(); workOnPhase(f.id); }]));
   }
-  cmds.push(["Hub", "brand", () => selectBrand("hub")]);
-  st.brands.forEach(x => cmds.push([x.nome, "brand", () => selectBrand(x.slug)]));
+  cmds.push([world().hub_nome || "Hub", "brand", () => selectBrand(hubSlug())]);
+  worldBrands().forEach(x => cmds.push([x.nome, "brand", () => selectBrand(x.slug)]));
   (typeof THEMES !== "undefined" ? THEMES : []).forEach(t => cmds.push([`Colori: ${t.nome}`, "tema", () => setTheme(t.id)]));
   return cmds.map(([label, kind, run]) => ({ label, kind, run }));
 }
@@ -181,6 +188,7 @@ function runPalette(i) { const c = Pal.items[i]; if (!c) return; closePalette();
 
 function closeAllSpaces() {
   closeDashboard(); closeRoutines(); closeNetwork(); closeArchive(); closeSheet(); closePalette(); closeStrix();
+  if (typeof closeKpi === "function") { closeKpi(); closeCrm(); closeShipments(); closeSite(); }
 }
 
 // ------------------------------------------------------------------ collegamenti
@@ -203,8 +211,14 @@ function bindExtra() {
   };
   document.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#palette").classList.contains("hidden") ? openPalette() : closePalette(); return; }
-    if (e.key === "Escape") { closePalette(); closeDashboard(); closeRoutines(); closeStrix(); return; }
+    if (e.key === "Escape") { closePalette(); closeDashboard(); closeRoutines(); closeStrix(); if (typeof closeKpi === "function") { closeKpi(); closeCrm(); closeShipments(); closeSite(); } return; }
     if (e.altKey && !e.ctrlKey && e.key === "6") { e.preventDefault(); openStrix(); return; }
+    if (e.altKey && !e.ctrlKey && e.key === "7") { e.preventDefault(); closeAllSpaces(); openKpi(); return; }
+    if (e.altKey && !e.ctrlKey && e.key === "8") { e.preventDefault(); closeAllSpaces(); openCrm(); return; }
+    if (e.altKey && !e.ctrlKey && e.key === "9" && isEcom()) { e.preventDefault(); closeAllSpaces(); openShipments(); return; }
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key.toLowerCase() === "e" || e.key.toLowerCase() === "d") && !/input|textarea|select/i.test(document.activeElement?.tagName || "")) {
+      e.preventDefault(); switchWorld(e.key.toLowerCase() === "e" ? "ecommerce" : "digitale"); return;
+    }
     if (e.altKey && !e.ctrlKey && /^[1-5]$/.test(e.key)) {
       e.preventDefault();
       const go = [() => { closeAllSpaces(); S.showStream = false; renderStreamVisibility(); }, () => { closeAllSpaces(); openDashboard(); }, () => { closeAllSpaces(); openNetwork(); },

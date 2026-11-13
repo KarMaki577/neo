@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 from .config import Config
 from .network import tool_node
+from .mondi import ECOMMERCE, HUB_ECOM
 from .store import HUB, Store
 
 VOICE_RE = re.compile(r"\[\[\s*VOCE\s*:\s*(.+?)\s*\]\]", re.S | re.I)
@@ -135,20 +136,35 @@ class Brain:
                 "settembre", "ottobre", "novembre", "dicembre"]
         oggi = f"{giorni[now.weekday()]} {now.day} {mesi[now.month - 1]} {now.year}, ore {now:%H:%M}"
         nome, utente = self.cfg.nome, self.cfg.utente or "il tuo titolare"
+        tipo = self.store.tipo_of(brand)
         if brand == HUB:
-            contesto = ("Sei nella conversazione GENERALE (hub): visione d'insieme su tutti i brand, "
+            contesto = ("Sei nella conversazione GENERALE dei PRODOTTI DIGITALI (hub): visione d'insieme su tutti i brand digitali, "
                         "nuove idee, priorità, brief del giorno. File generali in hub/.")
+        elif brand == HUB_ECOM:
+            contesto = ("Sei nella conversazione GENERALE dell'E-COMMERCE (hub-ecom): visione d'insieme su tutti gli store e-commerce, "
+                        "prodotti vincenti, ads, ordini e spedizioni, KPI, priorità. File generali in hub-ecom/. "
+                        "Usa le skill ecom-* e la sezione E-commerce del manuale.")
         else:
             info = self.store.brand_info(brand)
-            contesto = (f"Brand ATTIVO: '{info['nome']}' (cartella brands/{brand}/). "
-                        f"Fase corrente: {info['fase_corrente']}. Lavora e salva SOLO dentro brands/{brand}/ "
-                        "salvo diversa richiesta.")
+            cur = next((f for f in info["fasi"] if f["id"] == info["fase_corrente"]), None)
+            if tipo == ECOMMERCE:
+                contesto = (f"Store E-COMMERCE ATTIVO: '{info['nome']}' (cartella brands/{brand}/"
+                            + (f", sito {info['sito']}" if info.get("sito") else "") + "). "
+                            f"Fase corrente: {cur['nome'] if cur else info['fase_corrente']} (skill {cur['skill'] if cur else ''}). "
+                            f"Lavora e salva SOLO dentro brands/{brand}/ salvo diversa richiesta. Ordini e spedizioni in "
+                            "07-spedizioni/ordini.json, clienti in crm.json, numeri in 09-crescita/metriche.csv (colonne e-commerce).")
+            else:
+                contesto = (f"Brand ATTIVO: '{info['nome']}' (cartella brands/{brand}/). "
+                            f"Fase corrente: {info['fase_corrente']}. Lavora e salva SOLO dentro brands/{brand}/ "
+                            "salvo diversa richiesta. Contatti e clienti in crm.json.")
         voce = ("L'utente ti ha parlato A VOCE: rispondi in modo ancora più breve e parlato." if via == "voce" else
                 "Questo è un lavoro AUTOMATICO (routine): l'utente non è davanti allo schermo. Non fare domande, prendi la "
                 "lettura più ragionevole, salva tutto su file e chiudi con un riassunto breve." if via in ("routine", "inbox") else "")
+        ruolo = ("per il suo business e-commerce (store online, dropshipping e poi private label): prodotti, fornitori, sito, "
+                 "ads, ordini, spedizioni, assistenza e margini" if tipo == ECOMMERCE else
+                 "per il suo business di prodotti digitali venduti tramite account social")
         return (
-            f"Ti chiami {nome}. Sei l'assistente operativo di {utente} per il suo business di prodotti digitali "
-            f"venduti tramite account social. Oggi è {oggi}. {contesto} {voce} "
+            f"Ti chiami {nome}. Sei l'assistente operativo di {utente} {ruolo}. Oggi è {oggi}. {contesto} {voce} "
             "Segui il manuale CLAUDE.md del workspace. "
             "Chiudi SEMPRE la risposta con una riga [[VOCE: ...]] che contiene una o due frasi brevi, senza markdown, "
             "da leggere ad alta voce come riassunto."

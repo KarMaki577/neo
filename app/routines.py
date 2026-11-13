@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from .mondi import DIGITALE, ECOMMERCE, FASI_OPERATIVE_ECOM, HUB_ECOM, is_hub
 from .store import HUB, Store
 
 FASI_OPERATIVE = ("contenuti", "lancio", "crescita")
@@ -41,6 +42,21 @@ DEFAULTS: list[dict] = [
      "testo": "Registra i numeri di oggi nel Cruscotto (o trascina lo screenshot degli insights)"},
     {"id": "backup", "nome": "Backup su GitHub", "tipo": "backup", "bersaglio": "hub", "orario": "23:00", "giorni": TUTTI_I_GIORNI,
      "descrizione": "Salva brand, documenti e conversazioni sul tuo repository privato."},
+    # ---- e-commerce
+    {"id": "ecom_brief", "nome": "Brief e-commerce del mattino", "tipo": "cervello", "bersaglio": HUB_ECOM, "orario": "08:40",
+     "giorni": TUTTI_I_GIORNI, "descrizione": "Ordini da evadere, spedizioni in ritardo, ads e priorità di tutti gli store.",
+     "prompt": "Usa la skill 'ecom-oggi' e preparami il brief e-commerce del giorno per tutti gli store. Non fare domande: salva il brief e riassumi."},
+    {"id": "ecom_spedizioni", "nome": "Controllo spedizioni", "tipo": "cervello", "bersaglio": "ecom_operativi", "orario": "10:00",
+     "giorni": [0, 1, 2, 3, 4, 5], "descrizione": "Trova ordini fermi e spedizioni in ritardo e prepara i messaggi per i clienti.",
+     "prompt": "Usa la skill ecom-spedizioni: controlla 07-spedizioni/ordini.json, elenca ordini fermi e spedizioni in ritardo, "
+               "prepara i messaggi da mandare ai clienti e i task da fare. Non fare domande."},
+    {"id": "ecom_report", "nome": "Report KPI e-commerce", "tipo": "cervello", "bersaglio": "ecom_operativi", "orario": "09:45", "giorni": [0],
+     "descrizione": "Ogni lunedì: KPI con range, profitto, collo di bottiglia e cosa scalare o spegnere.",
+     "prompt": "Usa la skill ecom-crescita e prepara il report della settimana: KPI rispetto ai range, profitto, collo di bottiglia, "
+               "ads da scalare o spegnere, 2-3 esperimenti. Non fare domande: se mancano numeri dillo nel report."},
+    {"id": "ecom_numeri", "nome": "Promemoria numeri store", "tipo": "promemoria", "bersaglio": "ecom_operativi", "orario": "21:30",
+     "giorni": TUTTI_I_GIORNI, "descrizione": "Ti ricorda di registrare sessioni, ordini, ricavi e spesa ads della giornata.",
+     "testo": "Registra i numeri dello store di oggi (Shopify + spesa ads) nel Cruscotto"},
 ]
 CAMPI = ("nome", "descrizione", "prompt", "testo", "bersaglio", "orario", "giorni", "modalita", "attiva")
 
@@ -234,12 +250,18 @@ class Routines:
     # ------------------------------------------------------------- coda
     def targets(self, bersaglio: str) -> list[str]:
         brands = self.store.list_brands()
-        if bersaglio == HUB:
-            return [HUB]
+        digitali = [b for b in brands if b.get("tipo", DIGITALE) == DIGITALE]
+        store_ecom = [b for b in brands if b.get("tipo") == ECOMMERCE]
+        if is_hub(bersaglio):
+            return [bersaglio]
         if bersaglio == "tutti":
-            return [b["slug"] for b in brands]
+            return [b["slug"] for b in digitali]
         if bersaglio == "brand_operativi":
-            return [b["slug"] for b in brands if b["fase_corrente"] in FASI_OPERATIVE]
+            return [b["slug"] for b in digitali if b["fase_corrente"] in FASI_OPERATIVE]
+        if bersaglio == "ecom_tutti":
+            return [b["slug"] for b in store_ecom]
+        if bersaglio == "ecom_operativi":
+            return [b["slug"] for b in store_ecom if b["fase_corrente"] in FASI_OPERATIVE_ECOM]
         return [bersaglio] if any(b["slug"] == bersaglio for b in brands) else []
 
     def enqueue_routine(self, r: dict, manual: bool = False) -> int:

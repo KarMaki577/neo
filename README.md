@@ -45,6 +45,25 @@ Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude C
 - **Strix** (pulsante nel dock, Alt+6): test di sicurezza AI del sito, del funnel o del codice del brand attivo.
   Mostra il registro in diretta, salva i risultati in `brands/<slug>/sicurezza/` e Neo scrive il report in italiano.
   Il modello di Strix può essere gratuito (FreeLLMAPI o OmniRoute) o una tua chiave.
+- **Due mondi** (interruttore Digitale / E-com nel dock, Alt+D / Alt+E): accanto ai prodotti digitali c'è la
+  **controparte verde per l'e-commerce**. Quando la scegli Neo diventa verde smeraldo e si occupa solo degli store:
+  il suo Hub e-com, il cervello con 9 fasi dedicate (prodotto → fornitori → sito → offerta → creativi → ads →
+  spedizioni → assistenza → analisi, ognuna con la sua skill `ecom-*`), la rete neurale con reparti e servizi
+  e-commerce (Shopify, Meta/TikTok/Google Ads, 17TRACK, Klaviyo), routine proprie (brief e-com, controllo
+  spedizioni, report del lunedì), numeri dello shop (sessioni, carrello, checkout, ordini, spesa ads, COGS…).
+- **KPI** (Alt+7): ogni KPI con il suo range di riferimento e una valutazione a simbolo — ▲ sopra il range,
+  ● nel range, ◐ vicino al limite, ✕ fuori range, ○ in attesa di dati. Range modificabili per brand
+  (`kpi-range.json`). Per il digitale: tasso keyword, follower, engagement, DM→iscritto, iscritto→cliente, AOV,
+  RPM, costanza… Per l'e-commerce: CTR, CPM, CPC, ATC, checkout, carrelli abbandonati, conversion rate, AOV, ROAS,
+  ROAS vs pareggio, CPA/AOV, margini, profitto, resi, costo e tempi di spedizione, ritardi, clienti ricorrenti.
+  In fondo la **valutazione contestualizzata**: punteggio, collo di bottiglia, punti forti, priorità con azioni.
+- **CRM** (Alt+8): kanban trascinabile per stadi (lead → iscritto → caldo → cliente → ricorrente, o per lo shop
+  iscritto → carrello → cliente → ricorrente → VIP → problema), follow-up con data, ricerca, import/export CSV.
+  Gli ordini dello store aggiornano il CRM da soli.
+- **Spedizioni** (Alt+9, e-commerce): ordini con stato, corriere, tracking (link 17TRACK), ritardi e fermi
+  evidenziati con soglie regolabili, import dall'export ordini di Shopify, Neo sblocca gli ordini e scrive ai clienti.
+- **Sito** (e-commerce): checklist dello store in 8 aree (fondamenta, pagina prodotto, legale, checkout, pixel,
+  email, AOV, velocità e sicurezza), audit con Neo e test Strix.
 - **Estensioni** (⚙ Sistema → Estensioni di Claude Code): Agent Reach, kit landing (GSAP, Lenis, React Bits),
   memoria claude-mem, Superpowers, modelli gratuiti. Sono installate in Claude Code per tutti; qui scegli quali usa Neo.
 
