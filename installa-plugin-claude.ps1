@@ -29,7 +29,9 @@ function Aggiorna-Path {
   $env:Path = ($parti | Where-Object { $_ }) -join ';'
 }
 function Trova($nome) {
-  $c = Get-Command $nome -ErrorAction SilentlyContinue | Select-Object -First 1
+  # preferisce .exe/.cmd ai wrapper .ps1 di npm (che mostrano in rosso anche i messaggi innocui)
+  $c = Get-Command $nome -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $c) { $c = Get-Command $nome -ErrorAction SilentlyContinue | Select-Object -First 1 }
   if ($c) { return $c.Source }
   return $null
 }
@@ -88,7 +90,6 @@ if (-not $SoloVerifica) {
   foreach ($p in $Plugin) {
     Info "Plugin $p"
     & $Claude plugin install $p 2>&1 | ForEach-Object { "    $_" }
-    & $Claude plugin enable $p 2>&1 | Out-Null
     & $Claude plugin update $p 2>&1 | Out-Null
   }
 
