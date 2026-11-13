@@ -146,6 +146,17 @@ if (-not $SoloVerifica) {
 
   # ---------------------------------------------------------- 3. memoria e chiavi
   Titolo '3/4  claude-mem e chiavi'
+  # claude-mem vuole Node.js 20 oppure 22 o piu recente (la 21 non va bene)
+  $nodeV = 0
+  if (Trova 'node') { try { $nodeV = [int](((& node --version) -replace '^v', '').Split('.')[0]) } catch { } }
+  if ($nodeV -eq 21 -or ($nodeV -gt 0 -and $nodeV -lt 20)) {
+    Ko "Node.js v$nodeV non va bene per claude-mem (serve la 22 o piu recente)."
+    if ((Trova 'winget') -and (Chiedi 'Aggiorno Node.js alla versione LTS con winget?')) {
+      winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
+      Aggiorna-Path
+      Ok ("Node.js " + ((& node --version 2>$null) -join ' '))
+    }
+  }
   if (Chiedi 'Configuro adesso claude-mem (memoria tra le sessioni; si apre una pagina nel browser)?') {
     & npx -y claude-mem@latest install 2>&1 | ForEach-Object { "    $_" }
   } else { Info 'claude-mem: lo configuri quando vuoi con  npx claude-mem install' }
@@ -195,6 +206,8 @@ $FreeExe = Join-Path $env:LOCALAPPDATA 'Programs\freellmapi-desktop\FreeLLMAPI.e
 if ((Porta-Aperta 31415) -or (Porta-Aperta 3001)) { Ok 'FreeLLMAPI acceso'; $esitoProg['FreeLLMAPI'] = 'ok' }
 elseif (Test-Path $FreeExe) { Ko 'FreeLLMAPI installato ma spento'; $esitoProg['FreeLLMAPI'] = 'spento'; [void]$problemi.Add('FreeLLMAPI spento: aprilo dal menu Start') }
 else { Ko 'FreeLLMAPI non installato'; $esitoProg['FreeLLMAPI'] = 'mancante'; [void]$problemi.Add('FreeLLMAPI non installato') }
+$nv = ((& node --version 2>$null) -join '')
+if ($nv -match '^v21\.') { [void]$problemi.Add("Node.js $nv troppo vecchio per claude-mem: rilancia questo file e accetta l'aggiornamento di Node.js") }
 if (Trova 'claude-mem') { Ok 'claude-mem pronto'; $esitoProg['claude-mem'] = 'ok' }
 else { Ko 'claude-mem: manca il suo programma (npx claude-mem install)'; $esitoProg['claude-mem'] = 'da configurare'; [void]$problemi.Add('claude-mem da configurare: npx claude-mem install') }
 if (-not [Environment]::GetEnvironmentVariable('FREELLMAPI_API_KEY', 'User')) { [void]$problemi.Add('Chiave FreeLLMAPI non impostata (serve al suo server MCP)') }
