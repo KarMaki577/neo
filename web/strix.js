@@ -141,7 +141,7 @@ async function extensionsSection(host) {
   const missing = d.plugin.filter(p => !p.installato);
   const ver = d.ultima_verifica;
   host.innerHTML = `
-    <p class="muted" style="margin:0 0 8px">Sono installate in Claude Code per tutti. Qui scegli quali usa anche Neo.</p>
+    <p class="muted" style="margin:0 0 8px">Sono tutte attive in Claude Code. Qui puoi spegnerne qualcuna solo dentro Neo (Claude Code resta com'è).</p>
     ${d.opzioni.map(o => `
       <div class="ext-row">
         <div><b>${esc(o.nome)}</b><small>${esc(o.desc)}</small>

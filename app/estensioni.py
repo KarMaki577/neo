@@ -32,23 +32,23 @@ OPZIONI: list[dict[str, Any]] = [
     {
         "id": "memoria", "nome": "Memoria tra le sessioni (claude-mem)",
         "desc": "Ogni nuova conversazione riparte da quello che è successo nelle precedenti. Usa un po' del piano per riassumere.",
-        "plugin": ["claude-mem@thedotmack"], "default": False,
+        "plugin": ["claude-mem@thedotmack"], "default": True,
     },
     {
         "id": "superpowers", "nome": "Metodo Superpowers",
         "desc": "Piani, verifiche e debug rigorosi: utile quando Neo lavora su siti, funnel o automazioni tecniche.",
-        "plugin": ["superpowers@claude-plugins-official"], "default": False,
+        "plugin": ["superpowers@claude-plugins-official"], "default": True,
     },
     {
         "id": "gateway", "nome": "Modelli gratuiti: FreeLLMAPI e OmniRoute",
         "desc": "Neo può affidare compiti secondari (traduzioni, bozze, riassunti) a modelli gratuiti tramite i loro server MCP.",
-        "plugin": ["freellmapi@neo-kit", "omniroute@neo-kit"], "default": False,
+        "plugin": ["freellmapi@neo-kit", "omniroute@neo-kit"], "default": True,
     },
 ]
-# installati in Claude Code ma inutili dentro Neo
-SEMPRE_SPENTI_IN_NEO = ["claude-code-setup@claude-plugins-official"]
-# usati da Neo sempre (il pulsante Strix e la lettura dei report)
-SEMPRE_ACCESI_IN_NEO = ["strix@neo-kit"]
+# nessun plugin è escluso da Neo: tutto ciò che è attivo in Claude Code è attivo anche qui
+SEMPRE_SPENTI_IN_NEO: list[str] = []
+# usati da Neo sempre (il pulsante Strix e la lettura dei report; consigli di automazione)
+SEMPRE_ACCESI_IN_NEO = ["strix@neo-kit", "claude-code-setup@claude-plugins-official"]
 
 TUTTI_I_PLUGIN = sorted({p for o in OPZIONI for p in o["plugin"]} | set(SEMPRE_SPENTI_IN_NEO) | set(SEMPRE_ACCESI_IN_NEO))
 

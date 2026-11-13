@@ -50,11 +50,11 @@ def fake_env(tmp_path, monkeypatch):
 def test_estensioni_toggle_and_settings(cfg):
     from app import estensioni
     st = estensioni.states({})
-    assert st["agent_reach"] is True and st["memoria"] is False
+    assert all(st.values())
     payload = estensioni.settings_payload(st)["enabledPlugins"]
-    assert payload["claude-mem@thedotmack"] is False
+    assert all(payload.values())
     assert payload["strix@neo-kit"] is True
-    assert payload["claude-code-setup@claude-plugins-official"] is False
+    assert payload["claude-code-setup@claude-plugins-official"] is True
     assert "Bash(agent-reach *)" in estensioni.extra_tools(st)
     status = estensioni.status(cfg, {})
     reach = next(o for o in status["opzioni"] if o["id"] == "agent_reach")
@@ -68,13 +68,13 @@ def test_brain_uses_settings(cfg):
     from app.brain import Brain
     from app.store import Store
     brain = Brain(cfg, Store(cfg), lambda *a, **k: None)
-    brain.settings_file = estensioni.write_settings(cfg, estensioni.states({"estensioni": {"memoria": True}}))
+    brain.settings_file = estensioni.write_settings(cfg, estensioni.states({"estensioni": {"memoria": False}}))
     brain.extra_tools = ["Bash(agent-reach *)"]
     cmd = brain.build_command("hub", "testo", "guidato", None)
     assert cmd[cmd.index("--settings") + 1] == str(brain.settings_file)
     assert "Bash(agent-reach *)" in cmd[cmd.index("--allowedTools") + 1]
     data = json.loads(brain.settings_file.read_text(encoding="utf-8"))
-    assert data["enabledPlugins"]["claude-mem@thedotmack"] is True
+    assert data["enabledPlugins"]["claude-mem@thedotmack"] is False
 
 
 def test_env_write(tmp_path):
@@ -91,8 +91,8 @@ def test_env_write(tmp_path):
 def test_extensions_api(client):  # noqa: F811
     d = client.get("/api/estensioni").json()
     assert {o["id"] for o in d["opzioni"]} >= {"agent_reach", "kit_landing", "memoria", "superpowers", "gateway"}
-    d = client.post("/api/estensioni", json={"id": "memoria", "attiva": True}).json()
-    assert next(o for o in d["opzioni"] if o["id"] == "memoria")["attiva"] is True
+    d = client.post("/api/estensioni", json={"id": "memoria", "attiva": False}).json()
+    assert next(o for o in d["opzioni"] if o["id"] == "memoria")["attiva"] is False
     assert client.post("/api/estensioni", json={"id": "boh", "attiva": True}).status_code == 400
     net = client.get("/api/rete").json()
     ids = {n["id"]: n for n in net["nodi"]}
