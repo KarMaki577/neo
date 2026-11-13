@@ -1,0 +1,8 @@
+{
+  "name": "strix",
+  "version": "1.0.0",
+  "description": "Strix (usestrix/strix): pentest AI con PoC verificati. Skill ufficiali + comando /strix.",
+  "author": { "name": "usestrix (impacchettato per Neo)" },
+  "homepage": "https://github.com/usestrix/strix",
+  "license": "Apache-2.0"
+}

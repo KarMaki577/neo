@@ -576,3 +576,32 @@ i.cal.today { outline: 2px solid var(--mist); outline-offset: 1px; }
   .d-card.c8, .d-card.c6, .d-card.c4, .d-card.c3 { grid-column: span 12; }
 }
 @media (min-width: 1281px) and (max-width: 1500px) { .d-card.c3 { grid-column: span 6; } .d-card.c6 { grid-column: span 12; } }
+
+/* Strix: test di sicurezza */
+.dock-btn.strix-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+.dock-btn.strix-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dock-btn.strix-btn.busy svg { animation: beat 1s infinite; filter: drop-shadow(0 0 6px var(--accent)); }
+.sx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.sx-card { padding: 18px 20px; border-radius: 22px; background: var(--glass); border: 1px solid rgba(255,255,255,.06); margin-bottom: 14px; }
+.sx-grid .sx-card { margin-bottom: 0; }
+.sx-card h3 { margin: 0 0 12px; font: 600 18px/1.1 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.sx-card input, .sx-card select, .sx-card textarea { width: 100%; margin: 0; background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 10px 12px; outline: none; color: var(--mist); font: inherit; color-scheme: dark; }
+.sx-card input:focus, .sx-card select:focus, .sx-card textarea:focus { border-color: rgba(var(--accent-rgb), .7); }
+.sx-card input:disabled, .sx-card textarea:disabled, .sx-card select:disabled { opacity: .6; }
+.sx-card .nf small { display: block; color: var(--faint); font-size: 12px; }
+.sx-auth { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; font-size: 13.5px; color: var(--mist); cursor: pointer; }
+.sx-auth input { width: 16px !important; height: 16px; margin-top: 2px !important; accent-color: var(--accent); flex-shrink: 0; }
+.sx-card .cmd-btn:disabled { opacity: .45; cursor: not-allowed; }
+.sx-log { margin: 0; max-height: 42vh; overflow: auto; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.06); font: 12.5px/1.5 ui-monospace, Consolas, monospace; color: #c9ccd4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sx-hist { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.sx-hist small { display: block; color: var(--faint); font-size: 12px; }
+.sx-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.sx-chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,.06); color: var(--dusk); }
+.sx-chip.critical, .sx-chip.high { background: rgba(255,107,129,.16); color: var(--rose); }
+.sx-chip.medium { background: rgba(var(--accent-rgb), .16); color: var(--accent); }
+.sx-chip.ok { background: rgba(95,212,166,.14); color: var(--sea); }
+/* estensioni in Sistema */
+.ext-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.ext-row b { font-weight: 600; font-size: 14px; }
+.ext-row small { display: block; color: var(--dusk); font-size: 12.5px; margin-top: 2px; }
+.ext-row small.ko, .sheet-body small.ko { color: var(--rose); }

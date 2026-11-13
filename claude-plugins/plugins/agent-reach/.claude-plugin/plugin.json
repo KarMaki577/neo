@@ -1,0 +1,8 @@
+{
+  "name": "agent-reach",
+  "version": "1.0.0",
+  "description": "Agent Reach (Panniantong/Agent-Reach): accesso in sola lettura a Twitter/X, Reddit, YouTube, Instagram, GitHub, RSS e altri.",
+  "author": { "name": "Panniantong (impacchettato per Neo)" },
+  "homepage": "https://github.com/Panniantong/Agent-Reach",
+  "license": "MIT"
+}

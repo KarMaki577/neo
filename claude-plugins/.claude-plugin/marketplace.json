@@ -1,0 +1,13 @@
+{
+  "name": "neo-kit",
+  "owner": { "name": "Carmine" },
+  "metadata": { "description": "Plugin di Claude Code installati insieme a Neo: Strix, Agent Reach, Lenis, React Bits, FreeLLMAPI, OmniRoute" },
+  "plugins": [
+    { "name": "strix", "source": "./plugins/strix", "description": "Pentest con Strix (usestrix/strix): 9 skill ufficiali + comando /strix", "category": "security" },
+    { "name": "agent-reach", "source": "./plugins/agent-reach", "description": "Agent Reach: leggere e cercare Twitter/X, Reddit, YouTube, Instagram, GitHub e altri", "category": "productivity" },
+    { "name": "lenis", "source": "./plugins/lenis", "description": "Lenis smooth scroll: setup corretto, React, GSAP ScrollTrigger", "category": "development" },
+    { "name": "react-bits", "source": "./plugins/react-bits", "description": "React Bits: componenti React animati + server MCP shadcn per aggiungerli", "category": "development" },
+    { "name": "freellmapi", "source": "./plugins/freellmapi", "description": "FreeLLMAPI: gateway gratuito multi-provider + server MCP", "category": "productivity" },
+    { "name": "omniroute", "source": "./plugins/omniroute", "description": "OmniRoute: gateway AI con fallback + skill ufficiali + server MCP", "category": "productivity" }
+  ]
+}

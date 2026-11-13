@@ -1,0 +1,8 @@
+{
+  "name": "omniroute",
+  "version": "1.0.0",
+  "description": "OmniRoute (diegosouzapw/OmniRoute): gateway AI unificato. Skill ufficiali + server MCP stdio.",
+  "author": { "name": "diegosouzapw (impacchettato per Neo)" },
+  "homepage": "https://github.com/diegosouzapw/OmniRoute",
+  "license": "MIT"
+}

@@ -114,6 +114,9 @@ class Brain:
         self.mode = "autonomo" if cfg.cervello.get("modalita_iniziale") == "autonomo" else "guidato"
         self._runs: dict[str, Run] = {}
         self._lock = threading.Lock()
+        # impostazioni delle estensioni (quali plugin di Claude Code usa Neo) e strumenti in più che consentono
+        self.settings_file: Path | None = None
+        self.extra_tools: list[str] = []
 
     # ------------------------------------------------------------- stato
     @property
@@ -158,6 +161,7 @@ class Brain:
         tools = list(c.get("strumenti_guidato") or [])
         if mode == "autonomo":
             tools += list(c.get("strumenti_autonomo_extra") or [])
+        tools += [t for t in self.extra_tools if t not in tools]
         if tools:
             cmd += ["--allowedTools", ",".join(tools)]
         if c.get("strumenti_vietati"):
@@ -167,6 +171,8 @@ class Brain:
                 cmd += ["--add-dir", str(d)]
         if c.get("modello"):
             cmd += ["--model", str(c["modello"])]
+        if self.settings_file and self.settings_file.exists():
+            cmd += ["--settings", str(self.settings_file)]
         if resume:
             cmd += ["--resume", resume]
         cmd += ["--append-system-prompt", self.system_prompt(brand, via)]

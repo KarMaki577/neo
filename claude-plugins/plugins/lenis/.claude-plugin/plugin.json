@@ -1,0 +1,8 @@
+{
+  "name": "lenis",
+  "version": "1.0.0",
+  "description": "Lenis (darkroomengineering/lenis): smooth scroll fatto bene, anche con React e GSAP.",
+  "author": { "name": "Neo" },
+  "homepage": "https://github.com/darkroomengineering/lenis",
+  "license": "MIT"
+}

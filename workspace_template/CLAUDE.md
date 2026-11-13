@@ -97,6 +97,16 @@ Skill trasversali: `oggi` (brief del giorno su tutti i brand), `integrazioni` (M
   caroselli Instagram 10 slide 1080×1350 da un documento. Prima di usarlo per un brand copia
   `brands/<slug>/06-account/carousel-config.json` nel suo `config.json`. Richiede la modalità **Autonoma**
   (esegue script Python) e la copertina usa credito fal.ai: fermati sempre per l'approvazione della copertina.
+- **Plugin di Claude Code** (si accendono e spengono in Sistema → Estensioni; se una skill qui sotto non c'è,
+  vuol dire che è spenta: non insistere):
+  - **Agent Reach** (skill `agent-reach`, comando `agent-reach`): legge e cerca Instagram, TikTok, Reddit,
+    YouTube (anche i sottotitoli), X e GitHub. Usalo nella ricerca di mercato, per i competitor e per trovare
+    hook e commenti reali. Solo lettura: non pubblica, non commenta, non fa login al posto di Carmine.
+  - **Kit landing** (skill `gsap-*`, `lenis`, `react-bits`): quando costruisci landing e pagine di vendita.
+    Un effetto forte per sezione, rispetta `prefers-reduced-motion`, la velocità della pagina viene prima.
+  - **Strix** (skill `strix:*`): i test di sicurezza li lancia Carmine con il pulsante **Strix**; i risultati sono in
+    `brands/<slug>/sicurezza/strix_runs/`. Quando ti chiede di leggerli o sistemarli usa
+    `fix-security-vulnerabilities-with-strix`. Non lanciare mai Strix su siti che non sono suoi.
 
 Se uno strumento non è installato o un percorso non esiste, dillo chiaramente e proponi l'alternativa.
 

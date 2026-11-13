@@ -138,6 +138,7 @@ function paletteCommands() {
     ["Rete", "vista", openNetwork],
     ["Archivio documenti", "vista", () => openArchive()],
     ["Routine", "vista", openRoutines],
+    ["Strix: test di sicurezza", "vista", openStrix],
     ["Conversazione", "vista", () => { closeAllSpaces(); S.showStream = true; renderStreamVisibility(); }],
     ["Registra i numeri", "azione", openNumbers],
     ["Brief di oggi", "azione", brief],
@@ -179,12 +180,14 @@ function drawPalette() {
 function runPalette(i) { const c = Pal.items[i]; if (!c) return; closePalette(); blip("tick"); c.run(); }
 
 function closeAllSpaces() {
-  closeDashboard(); closeRoutines(); closeNetwork(); closeArchive(); closeSheet(); closePalette();
+  closeDashboard(); closeRoutines(); closeNetwork(); closeArchive(); closeSheet(); closePalette(); closeStrix();
 }
 
 // ------------------------------------------------------------------ collegamenti
 function bindExtra() {
   $("#btnDash").onclick = openDashboard;
+  $("#btnStrix").onclick = openStrix;
+  $("#strixClose").onclick = closeStrix;
   $("#dashClose").onclick = closeDashboard;
   $("#dashAdd").onclick = openNumbers;
   $("#btnRoutines").onclick = openRoutines;
@@ -200,7 +203,8 @@ function bindExtra() {
   };
   document.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#palette").classList.contains("hidden") ? openPalette() : closePalette(); return; }
-    if (e.key === "Escape") { closePalette(); closeDashboard(); closeRoutines(); return; }
+    if (e.key === "Escape") { closePalette(); closeDashboard(); closeRoutines(); closeStrix(); return; }
+    if (e.altKey && !e.ctrlKey && e.key === "6") { e.preventDefault(); openStrix(); return; }
     if (e.altKey && !e.ctrlKey && /^[1-5]$/.test(e.key)) {
       e.preventDefault();
       const go = [() => { closeAllSpaces(); S.showStream = false; renderStreamVisibility(); }, () => { closeAllSpaces(); openDashboard(); }, () => { closeAllSpaces(); openNetwork(); },

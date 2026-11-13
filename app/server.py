@@ -20,6 +20,8 @@ from .brain import Brain
 from .config import Config, load_config
 from .events import bus, sse_format
 from .dashboard import build_dashboard, upsert_metrics
+from . import estensioni
+from .strix import FONTI as STRIX_FONTI, StrixRunner
 from .desktop import create_shortcuts
 from .network import build_network
 from .routines import Routines, git_backup
@@ -56,6 +58,17 @@ class AppState:
             self.store.brand_dir(self.active_brand)
         except ValueError:
             self.active_brand = HUB
+        self.strix = StrixRunner(cfg, self.store, bus.publish, self._read_prefs, self.save_prefs, self.routines.enqueue)
+        self.apply_extensions()
+
+    def apply_extensions(self) -> None:
+        """Dice al cervello quali plugin di Claude Code usare dentro Neo (scelte nelle impostazioni)."""
+        st = estensioni.states(self._read_prefs())
+        try:
+            self.brain.settings_file = estensioni.write_settings(self.cfg, st)
+        except OSError:
+            self.brain.settings_file = None
+        self.brain.extra_tools = estensioni.extra_tools(st)
 
     # preferenze dell'interfaccia (brand attivo, ultimo brief)
     def _prefs_path(self) -> Path:
@@ -137,6 +150,7 @@ class AppState:
             },
             "workspace": str(self.store.ws),
             "coda": self.routines.pending(),
+            "strix": {"in_corso": self.strix.run},
             "routine_attive": sum(1 for r in self.routines.items if r.get("attiva")),
         }
 
@@ -420,7 +434,8 @@ def create_app(cfg: Config | None = None) -> Starlette:
         return JSONResponse({"run_id": run_id})
 
     async def api_network(_request: Request):
-        data = await asyncio.to_thread(build_network, cfg, state.store, state.brain.ready, state.routines.list())
+        data = await asyncio.to_thread(build_network, cfg, state.store, state.brain.ready, state.routines.list(),
+                                       prefs=state._read_prefs())
         return JSONResponse(data)
 
     async def api_dashboard(request: Request):
@@ -572,6 +587,89 @@ def create_app(cfg: Config | None = None) -> Starlette:
         updated = await asyncio.to_thread(state.store.update_skills)
         return JSONResponse({"aggiornati": updated})
 
+    # ------------------------------------------------------------- estensioni di Claude Code
+    async def api_extensions(request: Request):
+        if request.method == "GET":
+            return JSONResponse(await asyncio.to_thread(estensioni.status, cfg, state._read_prefs()))
+        body = await request.json()
+        ids = {o["id"] for o in estensioni.OPZIONI}
+        if body.get("id") not in ids:
+            return _err("Opzione sconosciuta")
+        saved = dict(state._read_prefs().get("estensioni") or {})
+        saved[body["id"]] = bool(body.get("attiva"))
+        state.save_prefs(estensioni=saved)
+        state.apply_extensions()
+        bus.publish("state_changed", reason="estensioni")
+        return JSONResponse(await asyncio.to_thread(estensioni.status, cfg, state._read_prefs()))
+
+    async def api_extensions_install(_request: Request):
+        import os
+        import subprocess
+        script = cfg.root / "installa-plugin-claude.bat"
+        if os.name != "nt" or not script.exists():
+            return _err("L'installazione si avvia solo su Windows: esegui installa-plugin-claude.bat", 400)
+        flags = subprocess.CREATE_NEW_CONSOLE  # type: ignore[attr-defined]
+        subprocess.Popen(["cmd", "/c", str(script)], cwd=str(cfg.root), creationflags=flags)
+        return JSONResponse({"ok": True, "messaggio": "Si è aperta la finestra dell'installazione: segui le domande. "
+                                                      "Alla fine riapri questa scheda per vedere la verifica."})
+
+    # ------------------------------------------------------------- Strix
+    def _brand_of(value) -> str:
+        brand = value or state.active_brand
+        state.store.brand_dir(brand)  # valida
+        return brand
+
+    async def api_strix(request: Request):
+        try:
+            brand = _brand_of(request.query_params.get("brand"))
+        except ValueError as exc:
+            return _err(str(exc))
+        return JSONResponse(await asyncio.to_thread(state.strix.snapshot, brand))
+
+    async def api_strix_start(request: Request):
+        body = await request.json()
+        if not body.get("autorizzato"):
+            return _err("Conferma che il sito o il codice è tuo o che hai il permesso di testarlo.")
+        try:
+            brand = _brand_of(body.get("brand"))
+            run = await asyncio.to_thread(state.strix.start, brand, str(body.get("target") or ""),
+                                          str(body.get("modalita") or ""), str(body.get("istruzioni") or ""))
+        except ValueError as exc:
+            return _err(str(exc))
+        except RuntimeError as exc:
+            return _err(str(exc), 409)
+        except OSError as exc:
+            return _err(f"Non riesco ad avviare Strix: {exc}", 500)
+        return JSONResponse(run)
+
+    async def api_strix_stop(_request: Request):
+        return JSONResponse({"fermato": await asyncio.to_thread(state.strix.stop)})
+
+    async def api_strix_settings(request: Request):
+        body = await request.json()
+        try:
+            saved = state.strix.save_settings(body)
+            chiave = str(body.get("chiave") or "").strip()
+            if chiave:
+                key_name = STRIX_FONTI[saved["fonte"]]["chiave"]
+                await asyncio.to_thread(estensioni.env_write, cfg.root / ".env", key_name, chiave)
+        except ValueError as exc:
+            return _err(str(exc))
+        return JSONResponse(await asyncio.to_thread(state.strix.snapshot, _brand_of(body.get("brand"))))
+
+    async def api_open_path(request: Request):
+        """Apre in Esplora file una cartella del workspace (es. i risultati di Strix)."""
+        body = await request.json()
+        try:
+            path = state.store.safe_path(str(body.get("percorso") or ""))
+        except ValueError as exc:
+            return _err(str(exc), 403)
+        import os
+        if path.is_dir() and hasattr(os, "startfile"):
+            os.startfile(str(path))  # type: ignore[attr-defined]
+            return JSONResponse({"ok": True})
+        return JSONResponse({"ok": False, "cartella": str(path)})
+
     async def on_startup():
         bus.bind_loop(asyncio.get_running_loop())
         v = cfg.voce
@@ -589,6 +687,7 @@ def create_app(cfg: Config | None = None) -> Starlette:
         state.stop_listener()
         state.watcher.stop()
         state.routines.stop()
+        state.strix.stop()
         for brand in state.brain.busy_brands():
             state.brain.stop(brand=brand)
 
@@ -627,6 +726,13 @@ def create_app(cfg: Config | None = None) -> Starlette:
         Route("/api/collegamento", api_collegamento, methods=["POST"]),
         Route("/api/aggiornamenti", api_check_update),
         Route("/api/aggiorna", api_apply_update, methods=["POST"]),
+        Route("/api/estensioni", api_extensions, methods=["GET", "POST"]),
+        Route("/api/estensioni/installa", api_extensions_install, methods=["POST"]),
+        Route("/api/strix", api_strix),
+        Route("/api/strix/avvia", api_strix_start, methods=["POST"]),
+        Route("/api/strix/ferma", api_strix_stop, methods=["POST"]),
+        Route("/api/strix/impostazioni", api_strix_settings, methods=["POST"]),
+        Route("/api/apri-percorso", api_open_path, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),
     ]
     @contextlib.asynccontextmanager

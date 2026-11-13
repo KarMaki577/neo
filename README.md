@@ -42,6 +42,11 @@ Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude C
   anche lanciare programmi, es. il Carousel Builder). Se in Guidato gli serve un comando, ti chiede l'ok con un pulsante.
 - **Usa gli agenti già installati**: Creative Strategist (copy, hook, landing, email) e Carousel Builder.
 - **Un solo programma**: si avvia senza finestre e resta acceso anche se chiudi il terminale.
+- **Strix** (pulsante nel dock, Alt+6): test di sicurezza AI del sito, del funnel o del codice del brand attivo.
+  Mostra il registro in diretta, salva i risultati in `brands/<slug>/sicurezza/` e Neo scrive il report in italiano.
+  Il modello di Strix può essere gratuito (FreeLLMAPI o OmniRoute) o una tua chiave.
+- **Estensioni** (⚙ Sistema → Estensioni di Claude Code): Agent Reach, kit landing (GSAP, Lenis, React Bits),
+  memoria claude-mem, Superpowers, modelli gratuiti. Sono installate in Claude Code per tutti; qui scegli quali usa Neo.
 
 ## Avvio rapido
 1. `installa.bat` (una volta sola) — vedi [INSTALLA.md](INSTALLA.md)
@@ -49,10 +54,14 @@ Tu (voce / testo)  →  Dashboard nel browser  →  Server locale  →  Claude C
 3. `ferma.bat` per spegnerlo, `avvio-automatico.bat` per farlo partire con Windows
 4. Aggiornamenti: ⚙ Sistema → "Cerca aggiornamenti" scarica da GitHub le novità e riavvia Neo da solo
    (oppure doppio clic su `aggiorna.bat`).
+5. Plugin di Claude Code: `installa-plugin-claude.bat` installa e verifica claude-mem, Superpowers, Claude Code Setup,
+   GSAP, Lenis, React Bits, Strix, Agent Reach, FreeLLMAPI e OmniRoute (si può rilanciare quando vuoi;
+   `installa-plugin-claude.bat -SoloVerifica` controlla soltanto). I plugin fatti per Neo stanno in `claude-plugins/`.
 
 ## Struttura
 ```
-app/                 server, cervello (Claude Code), voce
+app/                 server, cervello (Claude Code), voce, Strix, estensioni
+claude-plugins/      marketplace locale "neo-kit" (Strix, Agent Reach, Lenis, React Bits, FreeLLMAPI, OmniRoute)
 web/                 dashboard
 workspace_template/  manuale (CLAUDE.md), skill delle fasi, modello di brand
 workspace/           i TUOI dati (creato al primo avvio) — brand, prodotti, contenuti

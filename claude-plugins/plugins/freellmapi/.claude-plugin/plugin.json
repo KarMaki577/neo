@@ -1,0 +1,8 @@
+{
+  "name": "freellmapi",
+  "version": "1.0.0",
+  "description": "FreeLLMAPI (tashfeenahmed/freellmapi): un endpoint per i livelli gratuiti di molti provider; server MCP su localhost:3001.",
+  "author": { "name": "Neo" },
+  "homepage": "https://github.com/tashfeenahmed/freellmapi",
+  "license": "MIT"
+}

@@ -70,10 +70,16 @@ def tool_node(name: str, inp: dict | None, ws: Path | None = None) -> list[str]:
             nodes.append("gskill:carousel-builder")
         if cmd.strip().startswith("git"):
             nodes.append("svc:github")
+        if "agent-reach" in cmd:
+            nodes.append("plugin:agent-reach")
+        if re.search(r"\bstrix\b", cmd):
+            nodes.append("plugin:strix")
     elif name == "Skill":
         skill = str(inp.get("skill") or inp.get("name") or "")
         nodes.append(f"skill:{skill}")
         nodes.append(f"gskill:{skill}")
+        if ":" in skill:  # skill di un plugin, es. "strix:penetration-testing-with-strix"
+            nodes.append(f"plugin:{skill.split(':', 1)[0]}")
     elif name in ("Task", "Agent"):
         nodes.append("tool:agenti")
         sub = str(inp.get("subagent_type") or "")
@@ -83,6 +89,8 @@ def tool_node(name: str, inp: dict | None, ws: Path | None = None) -> list[str]:
         parts = name.split("__")
         if len(parts) >= 2:
             nodes.append(f"mcp:{parts[1]}")
+            if parts[1].startswith("plugin_"):  # mcp__plugin_<plugin>_<server>__tool
+                nodes.append(f"plugin:{parts[1][7:].rsplit('_', 1)[0]}")
     return nodes
 
 
@@ -128,7 +136,7 @@ def _mcp_servers(ws: Path) -> list[str]:
 
 
 def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[dict] | None = None,
-                  files_per_brand: int = 24) -> dict[str, Any]:
+                  files_per_brand: int = 24, prefs: dict | None = None) -> dict[str, Any]:
     nodes: list[dict] = []
     edges: list[list[str]] = []
     ids: set[str] = set()
@@ -213,6 +221,20 @@ def build_network(cfg: Config, store: Store, brain_ready: bool, routines: list[d
     # server MCP collegati a Claude Code
     for name in _mcp_servers(ws):
         add(f"mcp:{name}", name, "mcp", "attivo", "Server MCP collegato a Claude Code", "dep:integrazioni")
+
+    # plugin di Claude Code installati con installa-plugin-claude.bat (quelli attivi in Neo si scelgono in Sistema)
+    from . import estensioni
+    inst = estensioni.installed_plugins()
+    in_neo = estensioni.settings_payload(estensioni.states(prefs or {}))["enabledPlugins"]
+    for pid in estensioni.TUTTI_I_PLUGIN:
+        nome = pid.split("@")[0]
+        if pid not in inst:
+            stato, desc = "spento", "Plugin di Claude Code non installato: esegui installa-plugin-claude.bat"
+        elif not in_neo.get(pid):
+            stato, desc = "spento", "Installato in Claude Code, spento dentro Neo (Sistema → Estensioni)"
+        else:
+            stato, desc = "attivo", "Plugin di Claude Code attivo anche in Neo"
+        add(f"plugin:{nome}", nome, "strumento", stato, desc, "dep:strumenti")
 
     # brand e documenti
     for b in store.list_brands():

@@ -751,6 +751,7 @@ function systemSheet() {
     row("Versione", st.versione),
     `<label class="sys-row" style="cursor:pointer"><span>Leggi ad alta voce anche le risposte scritte</span><input type="checkbox" id="speakAll" ${S.speakAll ? "checked" : ""}></label>`,
     `<label class="sys-row" style="cursor:pointer"><span>Suoni dell'interfaccia</span><input type="checkbox" id="sndOn" ${Sound.on ? "checked" : ""}></label>`,
+    `<div style="margin:18px 0 4px;font-weight:600">Estensioni di Claude Code</div><div id="sysExt"></div>`,
     `<div class="sys-actions">
        <button class="cmd-btn small ghost" id="sysWake">${v.attivazione_accesa ? "Spegni l'ascolto" : "Accendi l'ascolto"}</button>
        <button class="cmd-btn small ghost" id="sysUpd">Cerca aggiornamenti</button>
@@ -758,6 +759,7 @@ function systemSheet() {
        <button class="cmd-btn small ghost" id="sysIcon">Metti Neo sul desktop</button>
      </div><p class="muted" id="sysMsg"></p>`,
   ].join(""));
+  extensionsSection($("#sysExt"));
   $$(".theme").forEach(b => b.onclick = () => { setTheme(b.dataset.themeId); $$(".theme").forEach(x => x.classList.toggle("active", x === b)); });
   $("#sndOn").onchange = e => { Sound.on = e.target.checked; localStorage.setItem("suoni", Sound.on ? "1" : "0"); if (Sound.on) blip("ok"); };
   $("#speakAll").onchange = e => { S.speakAll = e.target.checked; localStorage.setItem("speakAll", S.speakAll ? "1" : ""); };
@@ -850,6 +852,7 @@ function handle(e) {
       break;
     case "voice_heard": if (e.note) toast(e.note); break;
     case "notice": toast(e.text, e.level || ""); break;
+    case "strix_start": case "strix_log": case "strix_end": strixEvent(e); break;
     case "queue": if (S.st) { S.st.coda = new Array(e.in_coda || 0).fill({}); renderSignals(); } refreshSoon(); break;
     case "data_changed":
     case "state_changed": refreshSoon(); break;
@@ -862,6 +865,7 @@ function refreshSoon() {
     await refresh();
     if (typeof Dash !== "undefined" && Dash.open) loadDashboard();
     if (typeof Rout !== "undefined" && Rout.open) loadRoutines();
+    if (typeof Strix !== "undefined") { renderStrixDock(); if (Strix.open && Strix.brand !== S.brand) loadStrix(); }
   }, 300);
 }
 

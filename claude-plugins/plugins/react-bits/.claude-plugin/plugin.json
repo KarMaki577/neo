@@ -1,0 +1,8 @@
+{
+  "name": "react-bits",
+  "version": "1.0.0",
+  "description": "React Bits (DavidHDev/react-bits): componenti React animati, aggiunti con shadcn/jsrepo; include il server MCP shadcn.",
+  "author": { "name": "Neo" },
+  "homepage": "https://github.com/DavidHDev/react-bits",
+  "license": "MIT"
+}
