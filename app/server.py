@@ -557,9 +557,14 @@ def create_app(cfg: Config | None = None) -> Starlette:
         script = cfg.root / "aggiorna.bat"
         if os.name != "nt" or not script.exists():
             return _err("Aggiornamento automatico disponibile solo su Windows: esegui aggiorna.bat", 400)
+        import shutil
+        # Si lancia una COPIA dello script (git pull non la tocca mentre gira) tramite un "start":
+        # il cmd intermedio esce subito, così lo spegnimento di Neo (taskkill /T) non chiude anche l'aggiornamento.
+        copia = cfg.root / "aggiorna-in-corso.bat"  # nella stessa cartella: lo script fa cd nella sua cartella
+        shutil.copyfile(script, copia)
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-        subprocess.Popen(["cmd", "/c", str(script), "silenzioso"], cwd=str(cfg.root), creationflags=flags,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(f'cmd /c start "Aggiornamento Neo" /min cmd /c ""{copia}" silenzioso"', cwd=str(cfg.root),
+                         creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         bus.publish("notice", level="", text="Aggiornamento in corso: Neo si riavvia tra pochi secondi.")
         return JSONResponse({"ok": True})
 

@@ -10,7 +10,7 @@ if exist "data\server.pid" (
 )
 timeout /t 2 >nul
 echo [..] Scarico gli aggiornamenti da GitHub...
-git pull --no-rebase --no-edit --autostash
+git pull --no-edit --autostash
 if errorlevel 1 (
   echo [!!] Aggiornamento non riuscito: copia questo messaggio e incollalo a Claude.
   if /i not "%1"=="silenzioso" pause
