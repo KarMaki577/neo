@@ -226,7 +226,11 @@ def create_app(cfg: Config | None = None) -> Starlette:
     state = AppState(cfg)
 
     async def index(_request: Request):
-        return FileResponse(WEB_DIR / "index.html")
+        # versione nei link a js/css: dopo un aggiornamento il browser non usa i file vecchi in cache
+        import re as _re
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        html = _re.sub(r'(/static/[\w.-]+\.(?:js|css))"', rf'\1?v={__version__}"', html)
+        return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
     async def api_state(_request: Request):
         return JSONResponse(state.snapshot())
@@ -608,8 +612,10 @@ def create_app(cfg: Config | None = None) -> Starlette:
         script = cfg.root / "installa-plugin-claude.bat"
         if os.name != "nt" or not script.exists():
             return _err("L'installazione si avvia solo su Windows: esegui installa-plugin-claude.bat", 400)
-        flags = subprocess.CREATE_NEW_CONSOLE  # type: ignore[attr-defined]
-        subprocess.Popen(["cmd", "/c", str(script)], cwd=str(cfg.root), creationflags=flags)
+        # "start" la rende indipendente: se Neo si riavvia (aggiornamento) la finestra dell'installazione resta aperta
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        subprocess.Popen(f'cmd /c start "Plugin di Claude Code per Neo" "{script}"', cwd=str(cfg.root),
+                         creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return JSONResponse({"ok": True, "messaggio": "Si è aperta la finestra dell'installazione: segui le domande. "
                                                       "Alla fine riapri questa scheda per vedere la verifica."})
 
