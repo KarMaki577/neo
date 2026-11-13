@@ -125,6 +125,10 @@ if (-not $SoloVerifica) {
     & npm install -g --allow-scripts=omniroute,keytar,onnxruntime-node,@parcel/watcher,@swc/core,protobufjs,esbuild omniroute 2>&1 | Select-Object -Last 3 | ForEach-Object { "    $_" }
   } else { Ko 'npm non trovato: installa Node.js (https://nodejs.org) per OmniRoute.' }
 
+  if (Trova 'npx') {
+    Info 'React Bits: preparo il server MCP shadcn (cosi la prima connessione non va in timeout)'
+    & npx -y shadcn@latest --version 2>&1 | Out-Null
+  }
   $FreeExe = Join-Path $env:LOCALAPPDATA 'Programs\freellmapi-desktop\FreeLLMAPI.exe'
   if ((Test-Path $FreeExe) -or (Porta-Aperta 31415) -or (Porta-Aperta 3001)) { Ok 'FreeLLMAPI gia installato' }
   elseif (Chiedi 'Installo FreeLLMAPI (app desktop con icona nella tray)?') {
