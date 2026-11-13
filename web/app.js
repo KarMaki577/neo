@@ -120,11 +120,6 @@ function applyWorldTheme() {
   if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
   document.documentElement.dataset.mondo = S.st?.mondo || "digitale";
   try { localStorage.setItem("mondo", S.st?.mondo || "digitale"); } catch { /* */ }
-  // logo: drago arancione nel digitale, verde smeraldo nell'e-commerce (header, avvio e icona della scheda)
-  const ec = isEcom(), v = S.st?.versione ? `?v=${S.st.versione}` : "";
-  const svgLogo = `/static/${ec ? "neo-ecom" : "neo"}.svg${v}`, png = `/static/${ec ? "neo-icon-ecom" : "neo-icon"}.png${v}`;
-  [["#wmLogo", "src", svgLogo], ["#bootLogo", "src", svgLogo], ["#favSvg", "href", svgLogo], ["#favPng", "href", png], ["#favApple", "href", png]]
-    .forEach(([sel, attr, val]) => { const el = $(sel); if (el && el.getAttribute(attr) !== val) el.setAttribute(attr, val); });
 }
 
 async function refresh() {

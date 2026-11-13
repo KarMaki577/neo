@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ICON = "neo-drago-v2.ico"  # cambiando nome all'icona, i collegamenti esistenti si aggiornano da soli
+ICON = "neo-drago.ico"  # cambiando nome all'icona, i collegamenti esistenti si aggiornano da soli
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 
 
