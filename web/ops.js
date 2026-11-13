@@ -10,6 +10,10 @@ const opsScope = () => S.brand;
 const fmtEur = n => n == null ? "—" : Number(n).toLocaleString("it-IT", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + " €";
 const fmtDate = d => d ? new Date(d.length === 10 ? d + "T12:00" : d).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : "";
 const todayIso = () => new Date().toLocaleDateString("sv-SE");
+// nome italiano + sigla inglese accanto + nome inglese sotto, in piccolo
+const sigla = x => x ? ` <abbr class="sig">${esc(x)}</abbr>` : "";
+const enName = x => x ? `<small class="en">${esc(x)}</small>` : "";
+const labelEn = (nome, sig, en) => `<span class="lab">${esc(nome)}${sigla(sig)}</span>${enName(en)}`;
 
 function scopeSeg(el, onPick, { withHub = true } = {}) {
   const items = (withHub ? [[hubSlug(), isEcom() ? "Tutti gli store" : "Tutti i brand"]] : []).concat(worldBrands().map(b => [b.slug, b.nome]));
@@ -52,7 +56,7 @@ function rangeBar(k) {
 
 function kpiCard(k, hub) {
   return `<article class="kcard ${k.stato}" data-kid="${esc(k.id)}">
-    <header><span class="ksym" title="${esc(k.etichetta)}">${esc(k.simbolo)}</span><h4>${esc(k.nome)}</h4>
+    <header><span class="ksym" title="${esc(k.etichetta)}">${esc(k.simbolo)}</span><h4>${labelEn(k.nome, k.sigla, k.nome_en)}</h4>
       ${k.range_personalizzato ? `<span class="kcustom" title="Range personalizzato">tuo</span>` : ""}</header>
     <div class="kval">${esc(k.valore_fmt)}</div>
     <div class="krange"><span>range ${esc(k.range_fmt)}</span><span>${k.direzione === "basso" ? "meno è meglio" : "più è meglio"}</span></div>
@@ -77,6 +81,7 @@ function renderKpi() {
     return `<section class="kgroup"><h3>${esc(g)} <span>${ks.length} kpi</span></h3><div class="kgrid">${ks.map(k => kpiCard(k, hub)).join("")}</div></section>`;
   }).join("");
   const byId = Object.fromEntries(d.kpi.map(k => [k.id, k]));
+  const byName = Object.fromEntries(d.kpi.map(k => [k.nome, k]));
   const collo = v.collo ? byId[v.collo] : null;
   const verdict = `<section class="kverdict ${v.punteggio == null ? "wait" : ""}">
     <div class="kv-head"><span class="kv-sym">${esc(v.simbolo || "○")}</span>
@@ -84,9 +89,9 @@ function renderKpi() {
       <div class="kv-title"><span>valutazione contestualizzata</span><h3>${esc(v.voto || "In attesa")}</h3><small>KPI valutati: ${esc(v.copertura || "")}</small></div></div>
     <p class="kv-text">${esc(v.testo || "")}</p>
     <div class="kv-cols">
-      <div><h4>Collo di bottiglia</h4>${collo ? `<p><b><i class="sy">${esc(collo.simbolo)}</i> ${esc(collo.nome)}</b>: ${esc(collo.valore_fmt)} (range ${esc(collo.range_fmt)})</p>` : `<p class="muted">Nessun blocco evidente.</p>`}
-        <h4>Punti forti</h4>${(v.forti || []).length ? `<ul>${v.forti.map(id => byId[id] ? `<li><i class="sy">${esc(byId[id].simbolo)}</i> ${esc(byId[id].nome)} <em>${esc(byId[id].valore_fmt)}</em></li>` : "").join("")}</ul>` : `<p class="muted">Ancora nessun KPI sopra il range.</p>`}</div>
-      <div><h4>Priorità</h4>${(v.priorita || []).length ? `<ol>${v.priorita.map(p => `<li><b><i class="sy">${esc(p.simbolo)}</i> ${esc(p.kpi)}</b><span>${esc(p.azione)}</span></li>`).join("")}</ol>` : `<p class="muted">Nessuna priorità urgente.</p>`}
+      <div><h4>Collo di bottiglia</h4>${collo ? `<p><b><i class="sy">${esc(collo.simbolo)}</i> ${esc(collo.nome)}${sigla(collo.sigla)}</b>: ${esc(collo.valore_fmt)} (range ${esc(collo.range_fmt)})${enName(collo.nome_en)}</p>` : `<p class="muted">Nessun blocco evidente.</p>`}
+        <h4>Punti forti</h4>${(v.forti || []).length ? `<ul>${v.forti.map(id => byId[id] ? `<li><i class="sy">${esc(byId[id].simbolo)}</i> ${esc(byId[id].nome)}${sigla(byId[id].sigla)} <em>${esc(byId[id].valore_fmt)}</em>${enName(byId[id].nome_en)}</li>` : "").join("")}</ul>` : `<p class="muted">Ancora nessun KPI sopra il range.</p>`}</div>
+      <div><h4>Priorità</h4>${(v.priorita || []).length ? `<ol>${v.priorita.map(p => `<li><b><i class="sy">${esc(p.simbolo)}</i> ${esc(p.kpi)}${sigla(byName[p.kpi]?.sigla)}</b>${enName(byName[p.kpi]?.nome_en)}<span>${esc(p.azione)}</span></li>`).join("")}</ol>` : `<p class="muted">Nessuna priorità urgente.</p>`}
         ${(v.avvisi || []).length ? `<h4>Avvisi</h4><ul class="kwarn">${v.avvisi.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}</div>
     </div>
     <div class="sys-actions"><button class="cmd-btn small" id="kpiAsk">Chiedi a Neo un'analisi approfondita</button>
@@ -106,7 +111,7 @@ function renderKpi() {
 function editRange(k) {
   if (!k) return;
   const [lo, hi] = k.range || [null, null];
-  sheet(`Range: ${k.nome}`, `<p class="muted" style="margin:0 0 10px">${esc(k.descrizione)} Unità: ${esc(k.unita || "numero")}, ${k.direzione === "basso" ? "meno è meglio" : "più è meglio"}.</p>
+  sheet(`Range: ${k.nome}${k.sigla ? " (" + k.sigla + ")" : ""}`, `${k.nome_en ? `<p class="en-line">${esc(k.nome_en)}</p>` : ""}<p class="muted" style="margin:0 0 10px">${esc(k.descrizione)} Unità: ${esc(k.unita || "numero")}, ${k.direzione === "basso" ? "meno è meglio" : "più è meglio"}.</p>
     <div class="nf-top"><label>Minimo<input id="rgLo" inputmode="decimal" value="${lo ?? ""}" placeholder="vuoto = nessuno"></label>
       <label>Massimo<input id="rgHi" inputmode="decimal" value="${hi ?? ""}" placeholder="vuoto = nessuno"></label></div>
     <p class="muted">Predefinito: ${esc((k.range_predefinito || []).map(x => x ?? "—").join(" – "))}. Nel range = ●, oltre nella direzione buona = ▲, appena fuori = ◐, molto fuori = ✕.</p>
@@ -150,17 +155,19 @@ function renderCrm() {
   $("#crmSub").innerHTML = `${esc(brandName(d.slug))} · ${r.contatti} ${r.contatti === 1 ? "contatto" : "contatti"}${r.scaduti ? ` · <b class="warn-t">${r.scaduti} follow-up scaduti</b>` : ""}`;
   scopeSeg($("#crmScope"), loadCrm);
   const list = d.contatti.filter(crmMatch);
-  const tile = (k, v, sub = "") => `<div class="otile"><span>${esc(k)}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
-  const stats = `<div class="otiles">${tile("Contatti", fmtNum(r.contatti))}${tile("Clienti", fmtNum(r.clienti), r.conversione != null ? `conversione ${String(r.conversione).replace(".", ",")}%` : "")}
-    ${tile("Ricorrenti", fmtNum(r.ricorrenti))}${tile("Valore totale", fmtEur(r.valore))}${tile("Valore medio cliente", r.ltv ? fmtEur(r.ltv) : "—")}
-    ${tile("Da fare oggi", fmtNum(r.oggi || 0), r.scaduti ? `${r.scaduti} scaduti` : "")}</div>`;
+  const tile = (k, v, sub = "", sig = "", en = "") => `<div class="otile"><span>${esc(k)}${sig ? ` <abbr class="sig">${esc(sig)}</abbr>` : ""}</span>${en ? `<em class="en">${esc(en)}</em>` : ""}<b>${v}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  const stats = `<div class="otiles">${tile("Contatti", fmtNum(r.contatti), "", "", "Contacts")}
+    ${tile("Clienti", fmtNum(r.clienti), r.conversione != null ? `conversione ${String(r.conversione).replace(".", ",")}%` : "", "CR", "Customers · Conversion Rate")}
+    ${tile("Ricorrenti", fmtNum(r.ricorrenti), "", "RPR", "Repeat Customers")}${tile("Valore totale", fmtEur(r.valore), "", "", "Total Customer Revenue")}
+    ${tile("Valore cliente", r.ltv ? fmtEur(r.ltv) : "—", "", "LTV", "Customer Lifetime Value")}
+    ${tile("Da fare oggi", fmtNum(r.oggi || 0), r.scaduti ? `${r.scaduti} scaduti` : "", "", "Today's Follow-ups")}</div>`;
   const todo = d.azioni.length ? `<section class="crm-todo"><h3>da ricontattare <span>${d.azioni.length}</span></h3><ul>${d.azioni.slice(0, 8).map(c =>
       `<li data-cid="${esc(c.id)}" data-brand="${esc(c.brand)}"><b>${esc(c.nome || c.email || c.handle)}</b><span>${esc(c.prossima_azione || "Ricontattare")}</span><em>${esc(fmtDate(c.data_azione))}</em></li>`).join("")}</ul>
       <button class="tiny" id="crmMsgs">Prepara i messaggi con Neo</button></section>` : "";
   const cols = d.stadi.map(s => {
     const items = list.filter(c => c.stadio === s.id);
     const val = items.reduce((a, c) => a + (+c.valore || 0), 0);
-    return `<div class="kcol" data-stadio="${esc(s.id)}"><header><b>${esc(s.nome)}</b><span>${items.length}${val ? " · " + fmtEur(val) : ""}</span><small>${esc(s.desc)}</small></header>
+    return `<div class="kcol" data-stadio="${esc(s.id)}"><header><b>${esc(s.nome)}${s.sigla ? ` <abbr class="sig">${esc(s.sigla)}</abbr>` : ""}</b><span>${items.length}${val ? " · " + fmtEur(val) : ""}</span>${s.en ? `<em class="en">${esc(s.en)}</em>` : ""}<small>${esc(s.desc)}</small></header>
       <div class="kcol-body">${items.map(c => crmCard(c, d.oggi)).join("") || `<p class="kempty">Trascina qui</p>`}</div></div>`;
   }).join("");
   $("#crmBody").innerHTML = stats + todo + `<div class="kanban">${cols}</div>`
@@ -201,7 +208,7 @@ function editContact(c) {
   const opt = (arr, cur) => arr.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
   sheet(isNew ? "Nuovo contatto" : (c.nome || "Contatto"), `
     ${isNew && d.hub ? `<label class="nf"><span>${isEcom() ? "Store" : "Brand"}</span><select id="ctBrand">${opt(worldBrands().map(b => [b.slug, b.nome]), c.brand)}</select></label>` : ""}
-    <div class="nf-top"><label>Nome<input id="ctNome" value="${esc(c.nome || "")}" placeholder="Nome e cognome"></label><label>Stadio<select id="ctStadio">${opt(d.stadi.map(s => [s.id, s.nome]), c.stadio)}</select></label></div>
+    <div class="nf-top"><label>Nome<input id="ctNome" value="${esc(c.nome || "")}" placeholder="Nome e cognome"></label><label>Stadio<select id="ctStadio">${opt(d.stadi.map(s => [s.id, `${s.nome}${s.sigla ? " (" + s.sigla + ")" : ""}${s.en ? " · " + s.en : ""}`]), c.stadio)}</select></label></div>
     <div class="nf-top"><label>Instagram / handle<input id="ctHandle" value="${esc(c.handle || "")}" placeholder="@utente"></label><label>Email<input id="ctEmail" type="email" value="${esc(c.email || "")}"></label></div>
     <div class="nf-top"><label>Telefono<input id="ctTel" value="${esc(c.telefono || "")}"></label><label>Fonte<select id="ctFonte"><option value="">—</option>${opt(d.fonti.map(f => [f, f]), c.fonte)}</select></label></div>
     <div class="nf-top"><label>Valore €<input id="ctVal" inputmode="decimal" value="${c.valore || ""}" placeholder="0"></label><label>Tag<input id="ctTag" value="${esc((c.tag || []).join(", "))}" placeholder="vip, sconto"></label></div>
@@ -232,7 +239,7 @@ function crmImport() {
   if (!brand) { toast("Crea prima un brand."); return; }
   sheet("Importa contatti da CSV", `<p class="muted" style="margin:0 0 10px">Va bene l'export di Shopify, Kit, ManyChat, Mailchimp o un foglio tuo: Neo riconosce le colonne (nome, email, telefono, instagram, tag…) e salta i doppioni.</p>
     ${d.hub ? `<label class="nf"><span>${isEcom() ? "Store" : "Brand"}</span><select id="ciBrand">${worldBrands().map(b => `<option value="${esc(b.slug)}">${esc(b.nome)}</option>`).join("")}</select></label>` : ""}
-    <label class="nf"><span>Stadio per i nuovi</span><select id="ciStadio">${d.stadi.map(s => `<option value="${esc(s.id)}">${esc(s.nome)}</option>`).join("")}</select></label>
+    <label class="nf"><span>Stadio per i nuovi</span><select id="ciStadio">${d.stadi.map(s => `<option value="${esc(s.id)}">${esc(s.nome)}${s.sigla ? " (" + esc(s.sigla) + ")" : ""}${s.en ? " · " + esc(s.en) : ""}</option>`).join("")}</select></label>
     <div class="sys-actions"><label class="cmd-btn" style="cursor:pointer">Scegli il file CSV<input type="file" id="ciFile" accept=".csv,.txt" hidden></label></div>`);
   $("#ciFile").onchange = async e => {
     const f = e.target.files[0]; if (!f) return;

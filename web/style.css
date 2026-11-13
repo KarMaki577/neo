@@ -752,3 +752,17 @@ select.ostato.s-problema, select.ostato.s-reso { color: var(--rose); } select.os
 @media (max-width: 900px) { .kv-cols { grid-template-columns: 1fr; } .ops-search { min-width: 0; flex: 1; } }
 @media (max-width: 1560px) { .dock-btn { padding: 8px 9px; font-size: 13px; } .dock { gap: 6px; } .world-switch button { padding: 6px 9px; } }
 .sy, .ksym, .kv-sym, .score-card .sym, .kp, .klegend b, .kpi-dash .sym { font-family: "Segoe UI Symbol", "Segoe UI", "Noto Sans Symbols 2", "DejaVu Sans", system-ui, sans-serif; font-style: normal; }
+/* sigle e nomi inglesi accanto ai nomi italiani */
+abbr.sig { text-decoration: none; font: 600 11px/1 var(--text); letter-spacing: .06em; padding: 2px 6px; border-radius: 6px; margin-left: 4px;
+  background: rgba(var(--accent-rgb), .14); color: var(--accent); vertical-align: 2px; text-transform: none; white-space: nowrap; }
+.lab { display: block; }
+small.en, em.en { display: block; font: italic 400 11.5px/1.3 var(--text); letter-spacing: 0; color: var(--faint); text-transform: none; margin-top: 2px; }
+.kcard h4 small.en { margin-top: 3px; }
+.otile em.en { margin: -1px 0 2px; }
+.kcol header em.en { flex-basis: 100%; margin-top: 0; }
+.kcol header b abbr.sig { letter-spacing: .06em; }
+.kv-cols li small.en, .kv-cols p small.en { margin: 1px 0 2px; }
+.en-title { display: inline-block; margin-right: 10px; font: italic 500 12.5px/1 var(--text); letter-spacing: .02em; color: var(--dusk); }
+.en-line { margin: -4px 0 8px; font-style: italic; font-size: 12.5px; color: var(--faint); }
+.h2-en { font: italic 500 13px/1 var(--text); letter-spacing: .02em; color: var(--dusk); margin-left: 10px; text-transform: none; vertical-align: middle; }
+.otile > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

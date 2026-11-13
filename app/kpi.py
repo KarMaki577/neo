@@ -109,7 +109,7 @@ DIGITALE_KPI: list[Kpi] = [
         "Quanti di quelli che ti vedono decidono di seguirti.",
         "Bio, post fissati e griglia non convincono: chiarisci promessa e per chi è il profilo, fissa i 3 post migliori.",
         "Il profilo converte bene: spingi i contenuti che portano più follower.", funnel=2),
-    Kpi("engagement", "Salvataggi + condivisioni", "Attenzione", "%", "alto", (2.0, 6.0),
+    Kpi("engagement", "Coinvolgimento (salvataggi + condivisioni)", "Attenzione", "%", "alto", (2.0, 6.0),
         lambda c: _ratio(c.engagement[0], c.engagement[1], 100) if c.engagement else None,
         "risultati dei post in contenuti.csv",
         "Quanto valore percepito hanno i contenuti (salvataggi e condivisioni su reach).",
@@ -168,12 +168,12 @@ DIGITALE_KPI: list[Kpi] = [
 ]
 
 ECOMMERCE_KPI: list[Kpi] = [
-    Kpi("ctr", "CTR delle ads", "Traffico & ads", "%", "alto", (1.0, 3.0),
+    Kpi("ctr", "Click sulle ads", "Traffico & ads", "%", "alto", (1.0, 3.0),
         lambda c: _ratio(c.v("click"), c.v("impressioni"), 100), "impressioni e click",
         "Quante persone che vedono l'ad cliccano: misura la forza dei creativi.",
         "Creativi deboli: testa 3-5 hook nuovi nei primi 3 secondi, UGC, angoli diversi (problema, demo, prima/dopo).",
         "Creativi forti: duplica gli angoli vincenti e scala il budget del 20% al giorno.", funnel=1),
-    Kpi("cpm", "CPM (costo ogni 1.000 impressioni)", "Traffico & ads", "€", "basso", (5.0, 15.0),
+    Kpi("cpm", "Costo ogni 1.000 impressioni", "Traffico & ads", "€", "basso", (5.0, 15.0),
         lambda c: _ratio(c.v("spesa_ads"), c.v("impressioni"), 1000), "spesa ads e impressioni",
         "Quanto costa farsi vedere: dipende da pubblico, periodo e qualità degli ads.",
         "", "CPM alto: allarga il pubblico (broad), evita i periodi più cari e migliora la qualità dei creativi.", funnel=2),
@@ -206,17 +206,17 @@ ECOMMERCE_KPI: list[Kpi] = [
         "Quanto spende in media un cliente per ordine.",
         "Alza l'AOV: bundle (2x, 3x con sconto crescente), upsell nel carrello, soglia spedizione gratuita sopra l'AOV attuale.",
         "Ottimo AOV: proteggilo quando provi offerte nuove.", funnel=8),
-    Kpi("roas", "ROAS", "Valore & margini", "x", "alto", (2.0, 4.0),
+    Kpi("roas", "Ritorno sulla spesa ads", "Valore & margini", "x", "alto", (2.0, 4.0),
         lambda c: _ratio(c.v("ricavi"), c.v("spesa_ads")), "ricavi e spesa ads",
         "Quanti euro di fatturato porta ogni euro speso in ads.",
         "Ads poco redditizie: spegni gli ad set sotto il ROAS di pareggio dopo 2-3 volte l'AOV di spesa senza vendite.",
         "ROAS alto: c'è spazio per scalare il budget.", funnel=9),
-    Kpi("roas_vs_pareggio", "ROAS rispetto al pareggio", "Valore & margini", "x", "alto", (1.2, 2.0),
+    Kpi("roas_vs_pareggio", "Ritorno ads rispetto al pareggio", "Valore & margini", "x", "alto", (1.2, 2.0),
         _roas_vs_pareggio, "ricavi, spesa ads e costo prodotti",
         "Sopra 1 ogni euro in ads ti lascia un guadagno; sotto 1 perdi soldi su ogni ordine pubblicizzato.",
         "Sei vicino o sotto il pareggio: alza prezzo o AOV, riduci il costo del prodotto, spegni le campagne peggiori.",
         "Margine di sicurezza ampio: scala.", funnel=10),
-    Kpi("cpa_su_aov", "Costo per acquisto su AOV", "Valore & margini", "%", "basso", (20.0, 35.0),
+    Kpi("cpa_su_aov", "Costo per acquisto su valore medio ordine", "Valore & margini", "%", "basso", (20.0, 35.0),
         lambda c: _ratio(_ratio(c.v("spesa_ads"), c.v("ordini")), _ratio(c.v("ricavi"), c.v("ordini")), 100),
         "spesa ads, ordini e ricavi",
         "Quanta parte dell'ordine se ne va per acquisire il cliente.",
@@ -264,6 +264,42 @@ ECOMMERCE_KPI: list[Kpi] = [
 ]
 
 CATALOGO = {DIGITALE: DIGITALE_KPI, ECOMMERCE: ECOMMERCE_KPI}
+
+# Sigla e nome inglese (come li trovi su Shopify, Meta, guide e corsi): id -> (sigla, nome in inglese).
+# La sigla c'è solo quando è davvero in uso nel settore: niente sigle inventate.
+INGLESE: dict[str, tuple[str, str]] = {
+    "tasso_keyword": ("", "Keyword Comment Rate"),
+    "crescita_follower": ("", "Follower Growth Rate"),
+    "engagement": ("ER", "Engagement Rate"),
+    "dm_iscritto": ("", "Opt-in Rate"),
+    "iscritto_vendita": ("L2C", "Lead-to-Customer Rate"),
+    "reach_vendita": ("", "Reach-to-Sale Rate"),
+    "aov": ("AOV", "Average Order Value"),
+    "ricavo_iscritto": ("RPS", "Revenue per Subscriber"),
+    "rpm": ("RPM", "Revenue per Mille"),
+    "crescita_ricavi": ("", "Revenue Growth Rate"),
+    "costanza": ("", "Posting Consistency"),
+    "ricorrenti": ("RPR", "Repeat Purchase Rate"),
+    "followup_scaduti": ("", "Overdue Follow-ups"),
+    "ctr": ("CTR", "Click-Through Rate"),
+    "cpm": ("CPM", "Cost per Mille"),
+    "cpc": ("CPC", "Cost per Click"),
+    "atc_rate": ("ATC", "Add-to-Cart Rate"),
+    "checkout_completion": ("", "Checkout Completion Rate"),
+    "abbandono_carrello": ("CAR", "Cart Abandonment Rate"),
+    "conversion_rate": ("CR", "Conversion Rate"),
+    "roas": ("ROAS", "Return on Ad Spend"),
+    "roas_vs_pareggio": ("BE-ROAS", "ROAS vs Break-even ROAS"),
+    "cpa_su_aov": ("CPA/AOV", "Cost per Acquisition to Average Order Value"),
+    "margine_lordo": ("GM", "Gross Margin"),
+    "margine_netto": ("NPM", "Net Profit Margin"),
+    "profitto": ("", "Net Profit"),
+    "tasso_resi": ("", "Return & Refund Rate"),
+    "costo_spedizioni": ("", "Shipping Cost Ratio"),
+    "tempo_consegna": ("", "Average Delivery Time"),
+    "ordini_ritardo": ("", "Late Shipment Rate"),
+    "da_evadere": ("", "Unfulfilled Orders"),
+}
 IMBUTO = {
     DIGITALE: ["tasso_keyword", "dm_iscritto", "iscritto_vendita", "aov"],
     ECOMMERCE: ["ctr", "atc_rate", "checkout_completion", "aov", "roas_vs_pareggio"],
@@ -492,7 +528,7 @@ def build_kpi(store: Store, slug: str, giorni: int = 7, today: date | None = Non
         elif stato == "eccellente":
             consiglio = k.se_alto if k.direzione == "alto" else ""
         items.append({
-            "id": k.id, "nome": k.nome, "gruppo": k.gruppo, "unita": k.unita, "direzione": k.direzione,
+            "id": k.id, "nome": k.nome, "sigla": INGLESE.get(k.id, ("", ""))[0], "nome_en": INGLESE.get(k.id, ("", ""))[1], "gruppo": k.gruppo, "unita": k.unita, "direzione": k.direzione,
             "valore": None if value is None else round(value, 4), "valore_fmt": _fmt(value, k.unita),
             "range": list(rng), "range_fmt": _fmt_range(rng, k.unita), "range_personalizzato": k.id in custom,
             "range_predefinito": list(k.range), "stato": stato, "simbolo": sim, "etichetta": etichetta, "punti": punti,
