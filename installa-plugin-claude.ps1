@@ -119,8 +119,9 @@ if (-not $SoloVerifica) {
     }
   } else { Ko 'uv non installato: salto Strix e Agent Reach. Installa uv da https://docs.astral.sh/uv/ e rilancia.' }
 
-  if (Trova 'npm') {
-    Info 'OmniRoute (npm)'
+  if (Trova 'omniroute') { Ok ("OmniRoute gia installato " + ((& omniroute --version 2>$null) -join ' ') + "  (per aggiornarlo: npm install -g omniroute)") }
+  elseif (Trova 'npm') {
+    Info 'OmniRoute (npm, qualche minuto)'
     & npm install -g --allow-scripts=omniroute,keytar,onnxruntime-node,@parcel/watcher,@swc/core,protobufjs,esbuild omniroute 2>&1 | Select-Object -Last 3 | ForEach-Object { "    $_" }
   } else { Ko 'npm non trovato: installa Node.js (https://nodejs.org) per OmniRoute.' }
 
