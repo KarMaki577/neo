@@ -25,8 +25,8 @@ MODALITA = ("quick", "standard", "deep")
 SEVERITA = ("critical", "high", "medium", "low", "info")
 
 FONTI: dict[str, dict[str, str]] = {
-    "freellmapi": {"nome": "FreeLLMAPI (gratis)", "base": "http://localhost:3001/v1", "modello": "openai/auto",
-                   "chiave": "FREELLMAPI_API_KEY", "porta": "3001"},
+    "freellmapi": {"nome": "FreeLLMAPI (gratis)", "base": "http://127.0.0.1:31415/v1", "modello": "openai/auto",
+                   "chiave": "FREELLMAPI_API_KEY", "porta": "31415"},
     "omniroute": {"nome": "OmniRoute (gratis)", "base": "http://localhost:20128/v1", "modello": "openai/auto",
                   "chiave": "OMNIROUTE_API_KEY", "porta": "20128"},
     "chiave": {"nome": "Chiave di un provider", "base": "", "modello": "", "chiave": "STRIX_LLM_API_KEY", "porta": ""},

@@ -122,8 +122,8 @@ if (-not $SoloVerifica) {
     & npm install -g --allow-scripts=omniroute,keytar,onnxruntime-node,@parcel/watcher,@swc/core,protobufjs,esbuild omniroute 2>&1 | Select-Object -Last 3 | ForEach-Object { "    $_" }
   } else { Ko 'npm non trovato: installa Node.js (https://nodejs.org) per OmniRoute.' }
 
-  $FreeExe = Join-Path $env:LOCALAPPDATA 'Programs\FreeLLMAPI\FreeLLMAPI.exe'
-  if ((Test-Path $FreeExe) -or (Porta-Aperta 3001)) { Ok 'FreeLLMAPI gia installato' }
+  $FreeExe = Join-Path $env:LOCALAPPDATA 'Programs\freellmapi-desktop\FreeLLMAPI.exe'
+  if ((Test-Path $FreeExe) -or (Porta-Aperta 31415) -or (Porta-Aperta 3001)) { Ok 'FreeLLMAPI gia installato' }
   elseif (Chiedi 'Installo FreeLLMAPI (app desktop con icona nella tray)?') {
     try {
       $rel = Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/tashfeenahmed/freellmapi/releases/latest' -Headers @{ 'User-Agent' = 'neo' }
@@ -151,7 +151,7 @@ if (-not $SoloVerifica) {
   } else { Info 'claude-mem: lo configuri quando vuoi con  npx claude-mem install' }
 
   Write-Host ''
-  Write-Host 'FreeLLMAPI: la "unified key" (freellmapi-...) si copia dalla sua icona nella tray o da http://localhost:3001'
+  Write-Host 'FreeLLMAPI: la chiave API unificata (freellmapi-...) si copia nell''app: Chiavi -> Chiave API unificata -> Copia'
   $k = Read-Host 'Incollala qui (Invio per saltare)'
   if ($k.Trim()) {
     [Environment]::SetEnvironmentVariable('FREELLMAPI_API_KEY', $k.Trim(), 'User'); $env:FREELLMAPI_API_KEY = $k.Trim()
@@ -191,8 +191,8 @@ if (Trova 'docker') {
   if ($LASTEXITCODE -eq 0) { Ok 'Docker acceso'; $esitoProg['Docker'] = 'ok' }
   else { Ko 'Docker installato ma spento: apri Docker Desktop'; $esitoProg['Docker'] = 'spento'; [void]$problemi.Add('Docker spento: apri Docker Desktop prima di usare Strix') }
 } else { Ko 'Docker non installato'; $esitoProg['Docker'] = 'mancante'; [void]$problemi.Add('Docker Desktop non installato (serve a Strix in locale)') }
-$FreeExe = Join-Path $env:LOCALAPPDATA 'Programs\FreeLLMAPI\FreeLLMAPI.exe'
-if (Porta-Aperta 3001) { Ok 'FreeLLMAPI acceso su localhost:3001'; $esitoProg['FreeLLMAPI'] = 'ok' }
+$FreeExe = Join-Path $env:LOCALAPPDATA 'Programs\freellmapi-desktop\FreeLLMAPI.exe'
+if ((Porta-Aperta 31415) -or (Porta-Aperta 3001)) { Ok 'FreeLLMAPI acceso'; $esitoProg['FreeLLMAPI'] = 'ok' }
 elseif (Test-Path $FreeExe) { Ko 'FreeLLMAPI installato ma spento'; $esitoProg['FreeLLMAPI'] = 'spento'; [void]$problemi.Add('FreeLLMAPI spento: aprilo dal menu Start') }
 else { Ko 'FreeLLMAPI non installato'; $esitoProg['FreeLLMAPI'] = 'mancante'; [void]$problemi.Add('FreeLLMAPI non installato') }
 if (Trova 'claude-mem') { Ok 'claude-mem pronto'; $esitoProg['claude-mem'] = 'ok' }
@@ -205,7 +205,7 @@ Info 'Server MCP visti da Claude Code:'
 
 $mcp = @(
   'plugin:claude-mem:mcp-search  (memoria; parte con il programma claude-mem)',
-  'plugin:freellmapi:freellmapi  (http://localhost:3001/mcp; app accesa, MCP acceso nella pagina Keys, FREELLMAPI_API_KEY)',
+  'plugin:freellmapi:freellmapi  (http://127.0.0.1:31415/mcp; app accesa, Server MCP acceso in Chiavi -> Agenti, FREELLMAPI_API_KEY)',
   'plugin:omniroute:omniroute  (omniroute --mcp)',
   'plugin:react-bits:shadcn  (npx shadcn mcp; serve un progetto con components.json)'
 )

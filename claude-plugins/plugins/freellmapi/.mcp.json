@@ -2,7 +2,7 @@
   "mcpServers": {
     "freellmapi": {
       "type": "http",
-      "url": "http://localhost:3001/mcp",
+      "url": "${FREELLMAPI_URL:-http://127.0.0.1:31415}/mcp",
       "headers": { "Authorization": "Bearer ${FREELLMAPI_API_KEY}" }
     }
   }
