@@ -83,11 +83,18 @@ app/                 server, cervello (Claude Code), voce, Strix, estensioni
 claude-plugins/      marketplace locale "neo-kit" (Strix, Agent Reach, Lenis, React Bits, FreeLLMAPI, OmniRoute)
 web/                 dashboard
 workspace_template/  manuale (CLAUDE.md), skill delle fasi, modello di brand
+memoria_template/    modello del vault Obsidian della memoria
 workspace/           i TUOI dati (creato al primo avvio) — brand, prodotti, contenuti
 data/                cronologia chat, sessioni, log
 config.yaml          impostazioni (nome, voce, modalità, percorsi)
 .env                 chiavi segrete (mai su GitHub)
 ```
+
+## Memoria (Obsidian)
+Neo ricorda preferenze, persone, progetti, decisioni e lezioni in un vault Obsidian: di base
+`Documenti\Neo-Memoria`, creato da solo al primo avvio. Installa Obsidian (obsidian.md), poi
+"Apri cartella come vault" e scegli quella cartella: vedi e correggi tutto quello che Neo ricorda.
+Percorso o spegnimento in `config.yaml` → `memoria`.
 
 ## Personalizzare
 - **Nome e voce**: `config.yaml` → `assistente.nome`, `voce.voce_tts`.

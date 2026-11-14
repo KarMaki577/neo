@@ -163,9 +163,13 @@ class Brain:
         ruolo = ("per il suo business e-commerce (store online, dropshipping e poi private label): prodotti, fornitori, sito, "
                  "ads, ordini, spedizioni, assistenza e margini" if tipo == ECOMMERCE else
                  "per il suo business di prodotti digitali venduti tramite account social")
+        vault = self.cfg.memoria_dir
+        memoria = (f"La tua memoria a lungo termine è il vault Obsidian in {vault}: quando ti serve contesto su di lui, "
+                   "sui brand o su decisioni passate leggi prima 'Inizia qui.md' e cerca nel vault; quando emerge qualcosa "
+                   "da ricordare salvalo lì come dice la sezione Memoria del manuale. " if vault and vault.exists() else "")
         return (
             f"Ti chiami {nome}. Sei l'assistente operativo di {utente} {ruolo}. Oggi è {oggi}. {contesto} {voce} "
-            "Segui il manuale CLAUDE.md del workspace. "
+            f"{memoria}Segui il manuale CLAUDE.md del workspace. "
             "Chiudi SEMPRE la risposta con una riga [[VOCE: ...]] che contiene una o due frasi brevi, senza markdown, "
             "da leggere ad alta voce come riassunto."
         )
@@ -182,7 +186,10 @@ class Brain:
             cmd += ["--allowedTools", ",".join(tools)]
         if c.get("strumenti_vietati"):
             cmd += ["--disallowedTools", ",".join(c["strumenti_vietati"])]
-        for d in self.cfg.cartelle_extra():
+        extra_dirs = list(self.cfg.cartelle_extra())
+        if self.cfg.memoria_dir:
+            extra_dirs.append(self.cfg.memoria_dir)
+        for d in extra_dirs:
             if d.exists():
                 cmd += ["--add-dir", str(d)]
         if c.get("modello"):

@@ -74,11 +74,32 @@ class Store:
                         dst.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(src, dst)
             self.sync_skills()
+            self.ensure_memoria()
             (self.ws / "brands").mkdir(exist_ok=True)
             for hub in (HUB, HUB_ECOM):
                 hub_tasks = self.ws / hub / "task.json"
                 if not hub_tasks.exists():
                     _write_json(hub_tasks, [])
+
+    def ensure_memoria(self) -> Path | None:
+        """Crea il vault Obsidian della memoria dal modello. Aggiunge solo ciò che manca: le tue note non vengono mai toccate."""
+        vault = self.cfg.memoria_dir
+        if vault is None:
+            return None
+        try:
+            vault.mkdir(parents=True, exist_ok=True)
+            tpl = self.cfg.memoria_template_dir
+            if tpl.exists():
+                for src in tpl.rglob("*"):
+                    dst = vault / src.relative_to(tpl)
+                    if src.is_dir():
+                        dst.mkdir(parents=True, exist_ok=True)
+                    elif not dst.exists():
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src, dst)
+        except OSError:
+            return None
+        return vault
 
     def _skill_files(self) -> list[Path]:
         tpl = self.cfg.template_dir
