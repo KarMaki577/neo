@@ -373,3 +373,26 @@ def test_update_skills_keeps_backup(cfg):
     assert (saved / "CLAUDE.md").read_text(encoding="utf-8") == "manuale personalizzato"
     assert (saved / ".claude" / "skills" / "nicchia" / "SKILL.md").exists()
     assert "Manuale operativo" in (store.ws / "CLAUDE.md").read_text(encoding="utf-8")
+
+
+def test_memoria_vault(cfg):
+    from app.brain import Brain
+    from app.store import Store
+
+    store = Store(cfg)
+    store.ensure_workspace()
+    vault = cfg.memoria_dir
+    assert vault is not None and (vault / "Inizia qui.md").exists() and (vault / "Persone").is_dir()
+    # una nota modificata da lui non viene sovrascritta al riavvio
+    (vault / "Preferenze.md").write_text("mia nota", encoding="utf-8")
+    store.ensure_workspace()
+    assert (vault / "Preferenze.md").read_text(encoding="utf-8") == "mia nota"
+    brain = Brain(cfg, store, lambda *a, **k: None)
+    cmd = brain.build_command("hub", "testo", "guidato", None)
+    assert str(vault) in cmd
+    assert "vault Obsidian" in brain.system_prompt("hub", "testo")
+
+
+def test_memoria_spenta(cfg):
+    cfg.data["memoria"]["attiva"] = False
+    assert cfg.memoria_dir is None

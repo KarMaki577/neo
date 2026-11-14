@@ -17,6 +17,7 @@ def cfg(tmp_path):
     root = tmp_path / "app"
     root.mkdir()
     shutil.copytree(ROOT / "workspace_template", root / "workspace_template")
+    shutil.copytree(ROOT / "memoria_template", root / "memoria_template")
     fake = ROOT / "tests" / "fake_claude.py"
     launcher = root / ("claude.bat" if sys.platform == "win32" else "claude")
     if sys.platform == "win32":
@@ -28,5 +29,6 @@ def cfg(tmp_path):
     base["cervello"]["claude_path"] = str(launcher)
     base["cervello"]["cartelle_extra"] = []
     base["voce"]["parola_attivazione_attiva"] = False
+    base["memoria"] = {"attiva": True, "vault": str(tmp_path / "vault")}
     (root / "config.yaml").write_text(yaml.safe_dump(base, allow_unicode=True), encoding="utf-8")
     return load_config(root / "config.yaml")

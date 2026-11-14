@@ -37,6 +37,7 @@ DEFAULTS: dict[str, Any] = {
         "durata_massima_comando": 25,
     },
     "workspace": {"cartella": "workspace", "brief_automatico_mattino": False},
+    "memoria": {"attiva": True, "vault": "%USERPROFILE%/Documents/Neo-Memoria"},
     "fasi": [],
 }
 
@@ -103,6 +104,18 @@ class Config:
     @property
     def template_dir(self) -> Path:
         return self.root / "workspace_template"
+
+    @property
+    def memoria_dir(self) -> Path | None:
+        """Cartella del vault Obsidian con la memoria a lungo termine (None se la memoria è spenta)."""
+        mem = self.data.get("memoria") or {}
+        if not mem.get("attiva") or not str(mem.get("vault") or "").strip():
+            return None
+        return expand_path(str(mem["vault"]), self.root)
+
+    @property
+    def memoria_template_dir(self) -> Path:
+        return self.root / "memoria_template"
 
     def cartelle_extra(self) -> list[Path]:
         return [expand_path(p, self.root) for p in self.cervello.get("cartelle_extra") or []]

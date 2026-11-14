@@ -63,6 +63,12 @@ workspace:
   # All'apertura del giorno prepara da solo il brief mattutino (usa un po' di utilizzo del piano).
   brief_automatico_mattino: false
 
+memoria:
+  # Memoria a lungo termine di Neo: un vault Obsidian (note markdown collegate con [[link]]).
+  # In Obsidian: "Apri cartella come vault" e scegli questa cartella. Neo legge e scrive qui.
+  attiva: true
+  vault: "%USERPROFILE%/Documents/Neo-Memoria"
+
 fasi:
   - { id: "nicchia",   nome: "Nicchia & posizionamento", cartella: "01-nicchia" }
   - { id: "ricerca",   nome: "Ricerca di mercato",       cartella: "02-ricerca" }

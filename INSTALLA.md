@@ -21,6 +21,8 @@ Tempo: 10–20 minuti (quasi tutto è download).
 4. Doppio clic su **`avvia-silenzioso.vbs`** → si apre la dashboard.
 5. Al primo uso il browser chiede il permesso del microfono: consenti.
 6. (Opzionale) **`avvio-automatico.bat`** per farlo partire all'accensione del PC.
+7. (Consigliato) Installa **Obsidian** da obsidian.md, poi "Apri cartella come vault" →
+   `Documenti\Neo-Memoria`: è la memoria di Neo, la vedi e la correggi da lì.
 
 ## Problemi comuni
 | Sintomo | Soluzione |
